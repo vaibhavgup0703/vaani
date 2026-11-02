@@ -1,0 +1,82 @@
+"""Runtime settings, read once from the environment (.env supported).
+
+Provider choices are plain strings so you can A/B components by editing
+.env, without touching code. See services.py for what each value maps to
+and why the Sarvam model defaults below changed from earlier builds.
+"""
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+
+try:
+    from dotenv import load_dotenv
+
+    load_dotenv()
+except ImportError:  # dotenv is optional
+    pass
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def _env(name: str, default: str = "") -> str:
+    return os.getenv(name, default).strip()
+
+
+@dataclass(frozen=True)
+class Settings:
+    # --- Provider switches (A/B test by editing .env, no code changes) ---
+    stt_provider: str = field(default_factory=lambda: _env("STT_PROVIDER", "sarvam"))  # sarvam | deepgram
+    tts_provider: str = field(default_factory=lambda: _env("TTS_PROVIDER", "sarvam"))  # sarvam | cartesia
+    llm_model: str = field(default_factory=lambda: _env("LLM_MODEL", "gpt-4o-mini"))
+    # Any OpenAI-compatible provider works by setting these two (e.g. Gemini or
+    # Groq free tiers). Leave empty to use OpenAI with OPENAI_API_KEY.
+    llm_base_url: str = field(default_factory=lambda: _env("LLM_BASE_URL"))
+    llm_api_key: str = field(default_factory=lambda: _env("LLM_API_KEY"))
+    postcall_model: str = field(default_factory=lambda: _env("POSTCALL_MODEL", "gpt-4o-mini"))
+
+    # Verified 2026-10-08 against the installed pipecat-ai==1.10.0: bulbul:v2
+    # is deprecated and Sarvam's API now rejects it outright. v3 is the only
+    # live TTS model, with a different speaker list (see tenant config).
+    sarvam_stt_model: str = field(default_factory=lambda: _env("SARVAM_STT_MODEL", "saaras:v4"))
+    sarvam_tts_model: str = field(default_factory=lambda: _env("SARVAM_TTS_MODEL", "bulbul:v3"))
+    cartesia_tts_model: str = field(default_factory=lambda: _env("CARTESIA_TTS_MODEL", "sonic-3"))
+
+    # --- API keys ---
+    openai_api_key: str = field(default_factory=lambda: _env("OPENAI_API_KEY"))
+    sarvam_api_key: str = field(default_factory=lambda: _env("SARVAM_API_KEY"))
+    cartesia_api_key: str = field(default_factory=lambda: _env("CARTESIA_API_KEY"))
+    deepgram_api_key: str = field(default_factory=lambda: _env("DEEPGRAM_API_KEY"))
+
+    # --- Telephony (Plivo) -- inert until server.py is plugged back in ---
+    plivo_auth_id: str = field(default_factory=lambda: _env("PLIVO_AUTH_ID"))
+    plivo_auth_token: str = field(default_factory=lambda: _env("PLIVO_AUTH_TOKEN"))
+    plivo_from_number: str = field(default_factory=lambda: _env("PLIVO_FROM_NUMBER"))
+    public_host: str = field(default_factory=lambda: _env("PUBLIC_HOST"))  # e.g. abcd.ngrok-free.app, no scheme
+
+    # --- WebRTC test server (run_webrtc.py) ---
+    webrtc_host: str = field(default_factory=lambda: _env("WEBRTC_HOST", "0.0.0.0"))
+    webrtc_port: int = field(default_factory=lambda: int(_env("WEBRTC_PORT", "7860")))
+
+    # --- Turn-taking ---
+    # Tunes the Silero VAD engine (how long a pause must last to count as
+    # "stopped speaking"). Longer than typical defaults because Indian
+    # dealers pause mid-sentence and say "जी / हम्म" while listening.
+    # NOTE: in pipecat-ai 1.10.0 this is attached via
+    # LLMUserAggregatorParams(vad_analyzer=...) in bot.py, not on the
+    # transport -- TransportParams has no vad_analyzer field anymore.
+    vad_stop_secs: float = field(default_factory=lambda: float(_env("VAD_STOP_SECS", "0.8")))
+
+    # --- Safety: while learning, only these numbers may ever be dialed (telephony path only) ---
+    allowed_test_numbers: tuple = field(
+        default_factory=lambda: tuple(
+            n.strip() for n in _env("ALLOWED_TEST_NUMBERS").split(",") if n.strip()
+        )
+    )
+
+    tenants_dir: Path = ROOT / "tenants"
+    calls_dir: Path = ROOT / "data" / "calls"
+
+
+settings = Settings()
+# Effective LLM credentials: LLM_API_KEY wins, else fall back to OPENAI_API_KEY.
+LLM_KEY = settings.llm_api_key or settings.openai_api_key
