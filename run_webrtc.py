@@ -23,6 +23,43 @@ from vaani.bot import run_call
 from vaani.settings import settings
 from vaani.tenant import CallState, Lead, Tenant
 
+# --- File logging (added 2026-11-02) --------------------------------------
+# logs/debug.log    : everything, same as the terminal
+# logs/timeline.log : only key events (who spoke when, latencies), easy to read
+# The logs/ folder is git-ignored because it contains call transcripts.
+from pathlib import Path
+
+from loguru import logger
+
+_LOG_DIR = Path(__file__).resolve().parent / "logs"
+_LOG_DIR.mkdir(exist_ok=True)
+logger.add(_LOG_DIR / "debug.log", level="DEBUG", rotation="10 MB", retention=5, encoding="utf-8")
+
+_KEY = (
+    "User started speaking",
+    "User stopped speaking",
+    "Bot started speaking",
+    "Bot stopped speaking",
+    "broadcasting interruption",
+    "TTFB",
+    "Generating TTS",
+    "prompt tokens",
+)
+
+
+def _timeline(record):
+    return any(k in record["message"] for k in _KEY)
+
+
+logger.add(
+    _LOG_DIR / "timeline.log",
+    level="DEBUG",
+    filter=_timeline,
+    format="{time:HH:mm:ss.SSS}  {message}",
+    encoding="utf-8",
+)
+# ---------------------------------------------------------------------------
+
 WEBRTC_SAMPLE_RATE = 16000
 
 app = FastAPI(title="Vaani -- browser test")
