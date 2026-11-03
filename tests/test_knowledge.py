@@ -1,0 +1,70 @@
+"""Run with:  python -m unittest tests.test_knowledge -v"""
+import unittest
+
+from vaani.knowledge import find_products, load_facts, quotable_price
+from vaani.settings import ROOT
+
+FACTS_PATH = ROOT / "data" / "demo_wires" / "facts.json"
+
+
+@unittest.skipUnless(FACTS_PATH.exists(), "private price data not present")
+class FindProducts(unittest.TestCase):
+    def setUp(self):
+        self.facts = load_facts(FACTS_PATH)
+
+    def test_size_and_length_gives_one_row(self):
+        rows = find_products(self.facts, "single_aluminium", size_mm=14, length=800)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["price_inr"], 1135)
+
+    def test_size_alone_gives_every_length(self):
+        rows = find_products(self.facts, "single_aluminium", size_mm=14)
+        self.assertEqual(len(rows), 3)
+
+    def test_size_length_unit_gives_every_gauge(self):
+        rows = find_products(self.facts, "multistrand", size_mm=1.0, length=90, unit="m")
+        self.assertEqual(len(rows), 3)
+
+    def test_gauge_narrows_to_one_row(self):
+        rows = find_products(self.facts, "multistrand", size_mm=1.0, length=90, unit="m", gauge=11)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["gauge"], 11)
+
+    def test_cores_filter(self):
+        rows = find_products(self.facts, "submersible", cores=4)
+        self.assertEqual(len(rows), 3)
+        for r in rows:
+            self.assertEqual(r["cores"], 4)
+
+    def test_unit_that_does_not_exist_gives_nothing(self):
+        rows = find_products(self.facts, "multistrand", unit="ft")
+        self.assertEqual(len(rows), 0)
+
+    def test_unknown_category_gives_empty_list(self):
+        self.assertEqual(find_products(self.facts, "solar", size_mm=4), [])
+
+
+FAKE = {
+    "categories": {
+        "open":   {"quote_price": True,  "records": []},
+        "closed": {"quote_price": False, "records": []},
+    }
+}
+
+
+class QuotablePrice(unittest.TestCase):
+    def test_open_category_with_price_is_quoted(self):
+        self.assertEqual(quotable_price(FAKE, {"category": "open", "price_inr": 500}), 500)
+
+    def test_missing_price_is_not_quoted(self):
+        self.assertIsNone(quotable_price(FAKE, {"category": "open", "price_inr": None}))
+
+    def test_closed_category_is_not_quoted(self):
+        self.assertIsNone(quotable_price(FAKE, {"category": "closed", "price_inr": 900}))
+
+    def test_unknown_category_is_not_quoted(self):
+        self.assertIsNone(quotable_price(FAKE, {"category": "ghost", "price_inr": 100}))
+
+
+if __name__ == "__main__":
+    unittest.main()
