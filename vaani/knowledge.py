@@ -29,3 +29,20 @@ def quotable_price(facts: dict, record: dict) -> int | None:
     if cat is None or not cat.get("quote_price", False):             
         return None
     return record["price_inr"]           
+
+def price_answer(facts: dict, category: str, size_mm=None, length=None, cores=None, gauge=None) -> dict:
+    rows = find_products(facts, category, size_mm=size_mm, length=length, cores=cores, gauge=gauge)
+    if not rows:
+        return {"status": "not_found"}
+    options = []
+    for r in rows[:5]:  # limit to 5 options
+        options.append({
+            "label": r["label"],
+            "gauge": r["gauge"],
+            "length": r["length"],
+            "unit": r["unit"],
+            "price_inr": quotable_price(facts, r),
+        })
+    if len(rows) == 1:
+        return {"status": "found", "product": options[0]}
+    return {"status": "multiple", "count": len(rows), "options": options}

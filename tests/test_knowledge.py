@@ -1,7 +1,7 @@
 """Run with:  python -m unittest tests.test_knowledge -v"""
 import unittest
 
-from vaani.knowledge import find_products, load_facts, quotable_price
+from vaani.knowledge import find_products, load_facts, price_answer, quotable_price
 from vaani.settings import ROOT
 
 FACTS_PATH = ROOT / "data" / "demo_wires" / "facts.json"
@@ -43,6 +43,37 @@ class FindProducts(unittest.TestCase):
     def test_unknown_category_gives_empty_list(self):
         self.assertEqual(find_products(self.facts, "solar", size_mm=4), [])
 
+    def test_single_aluminium_found(self):
+        res = price_answer(self.facts, "single_aluminium", size_mm=16, length=800)
+        self.assertEqual(res["status"], "found")
+        self.assertEqual(res["product"]["price_inr"], 1435)
+
+    def test_where_price_is_none(self):
+        res = price_answer(self.facts, "single_aluminium", size_mm=12, length=800)
+        self.assertEqual(res["status"], "found")
+        self.assertIsNone(res["product"]["price_inr"])
+
+    def test_where_multiple_options(self):
+        res = price_answer(self.facts, "single_aluminium", size_mm=16)
+        self.assertEqual(res["status"], "multiple")
+        self.assertEqual(res["count"], 3)
+
+    def test_submersible_prices_are_never_quoted(self):
+        res = price_answer(self.facts, "submersible", cores=3)
+        self.assertEqual(res["status"], "multiple")
+        self.assertEqual(res["count"], 2)
+        for o in res["options"]:
+            self.assertIsNone(o["price_inr"])
+
+    def test_price_answer_where_not_found(self):
+        res = price_answer(self.facts, "multistrand", size_mm=99)
+        self.assertEqual(res["status"], "not_found")
+
+    def test_price_answer_where_more_than_five_options(self):
+        res = price_answer(self.facts, "single_aluminium")
+        self.assertEqual(res["status"], "multiple")
+        self.assertEqual(res["count"], 29)
+        self.assertEqual(len(res["options"]), 5)  # limited to 5 options
 
 FAKE = {
     "categories": {
