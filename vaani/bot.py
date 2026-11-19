@@ -18,6 +18,7 @@ from loguru import logger
 
 from vaani import postcall, services, store
 from vaani.prompt import compile_system_prompt, opening_line
+from vaani.settings import settings
 from vaani.tenant import CallState, Lead, Tenant
 from vaani.tools import build_tools
 
@@ -30,6 +31,8 @@ async def run_call(
     telephony: bool = False,
     has_client_handshake: bool = True,
     handle_sigint: bool | None = None,
+    llm_model: str | None = None,
+    tts_provider: str | None = None,
 ) -> CallState:
     """
     has_client_handshake: True for transports that fire on_client_connected
@@ -40,8 +43,8 @@ async def run_call(
     """
     from pipecat.frames.frames import EndFrame, TTSSpeakFrame
     from pipecat.pipeline.pipeline import Pipeline
-    from pipecat.pipeline.runner import PipelineRunner
-    from pipecat.pipeline.task import PipelineParams, PipelineTask
+    from pipecat.pipeline.worker import PipelineParams, PipelineWorker
+    from pipecat.workers.runner import WorkerRunner
     from pipecat.processors.aggregators.llm_context import LLMContext
     from pipecat.processors.aggregators.llm_response_universal import (
         LLMContextAggregatorPair,
@@ -49,9 +52,11 @@ async def run_call(
     )
 
     lead: Lead = state.lead
+    llm_model = llm_model or settings.llm_model
+    tts_provider = tts_provider or settings.tts_provider
     stt = services.build_stt(tenant)
-    llm = services.build_llm()
-    tts = services.build_tts(tenant)
+    llm = services.build_llm(llm_model)
+    tts = services.build_tts(tenant, tts_provider)
     vad = services.build_vad()
 
     system_prompt = compile_system_prompt(tenant, lead)
@@ -69,7 +74,7 @@ async def run_call(
     pipeline = Pipeline(
         [transport.input(), stt, user_agg, llm, tts, transport.output(), assistant_agg]
     )
-    task = PipelineTask(
+    task = PipelineWorker(
         pipeline,
         params=PipelineParams(
             audio_in_sample_rate=sample_rate,
@@ -126,6 +131,7 @@ async def run_call(
             await task.cancel()
 
     state.started_at = state.started_at or time.time()
+    state.log("config", llm_model=llm_model, tts_provider=tts_provider)
     try:
         if not has_client_handshake:
             await speak_opening()
@@ -133,7 +139,9 @@ async def run_call(
         # Under a web server (uvicorn) the server must own it, or Pipecat steals
         # the signal and the server never exits.
         sigint = (not telephony) if handle_sigint is None else handle_sigint
-        await PipelineRunner(handle_sigint=sigint).run(task)
+        runner = WorkerRunner(handle_sigint=sigint)
+        await runner.add_workers(task)
+        await runner.run()
     finally:
         watchdog_task.cancel()
         state.ended_at = time.time()

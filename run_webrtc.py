@@ -22,6 +22,8 @@ from pydantic import BaseModel
 from vaani.bot import run_call
 from vaani.settings import settings
 from vaani.tenant import CallState, Lead, Tenant
+from fastapi import FastAPI, HTTPException
+from vaani.settings import LLM_CHOICES, TTS_CHOICES, settings
 
 # --- File logging (added 2026-11-02) --------------------------------------
 # logs/debug.log    : everything, same as the terminal
@@ -73,10 +75,16 @@ class OfferRequest(BaseModel):
     pc_id: str | None = None
     tenant_id: str = "demo_wires"
     shop_name: str = ""
+    llm_model: str | None = None
+    tts_provider: str | None = None
 
 
 @app.post("/api/offer")
 async def offer(body: OfferRequest):
+    if body.llm_model and body.llm_model not in LLM_CHOICES:
+        raise HTTPException(status_code=400, detail=f"llm_model must be one of {LLM_CHOICES}")
+    if body.tts_provider and body.tts_provider not in TTS_CHOICES:
+        raise HTTPException(status_code=400, detail=f"tts_provider must be one of {TTS_CHOICES}")
     from pipecat.transports.smallwebrtc.connection import SmallWebRTCConnection
 
     if body.pc_id and body.pc_id in CONNECTIONS:
@@ -95,7 +103,7 @@ async def offer(body: OfferRequest):
         # that event until the transport has started (it waits for the pipeline
         # to be ready), so waiting for it here would deadlock: no pipeline, no
         # event, silence.
-        task = asyncio.create_task(_run_agent(connection, body.tenant_id, body.shop_name))
+        task = asyncio.create_task(_run_agent(connection, body.tenant_id, body.shop_name, body.llm_model, body.tts_provider))
         TASKS.add(task)
         task.add_done_callback(TASKS.discard)
 
@@ -103,7 +111,7 @@ async def offer(body: OfferRequest):
     return answer
 
 
-async def _run_agent(connection, tenant_id: str, shop_name: str) -> None:
+async def _run_agent(connection, tenant_id: str, shop_name: str, llm_model: str | None, tts_provider: str | None) -> None:
     from pipecat.transports.base_transport import TransportParams
     from pipecat.transports.smallwebrtc.transport import SmallWebRTCTransport
 
@@ -130,6 +138,8 @@ async def _run_agent(connection, tenant_id: str, shop_name: str) -> None:
         telephony=False,
         has_client_handshake=True,
         handle_sigint=False,  # uvicorn owns Ctrl+C here
+        llm_model=llm_model,
+        tts_provider=tts_provider,
     )
 
 
@@ -142,6 +152,10 @@ CLIENT_HTML = """
   <p>
     Shop name (what the agent should call you):
     <input id="shop" value="सूर्या इलेक्ट्रिकल्स" style="width: 100%; box-sizing: border-box;">
+  </p>
+  <p>
+    LLM: <select id="llm"><option>gpt-4o-mini</option><option>gpt-4.1-mini</option></select>
+    TTS: <select id="tts"><option>sarvam</option><option>cartesia</option></select>
   </p>
   <button id="start">Start call</button>
   <button id="stop" disabled>End call</button>
@@ -169,6 +183,8 @@ document.getElementById('start').onclick = async () => {
     body: JSON.stringify({
       sdp: offer.sdp, type: offer.type,
       shop_name: document.getElementById('shop').value,
+      llm_model: document.getElementById('llm').value,
+      tts_provider: document.getElementById('tts').value,
     }),
   });
   const answer = await resp.json();

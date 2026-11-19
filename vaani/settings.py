@@ -39,7 +39,7 @@ class Settings:
     # live TTS model, with a different speaker list (see tenant config).
     sarvam_stt_model: str = field(default_factory=lambda: _env("SARVAM_STT_MODEL", "saaras:v4"))
     sarvam_tts_model: str = field(default_factory=lambda: _env("SARVAM_TTS_MODEL", "bulbul:v3"))
-    cartesia_tts_model: str = field(default_factory=lambda: _env("CARTESIA_TTS_MODEL", "sonic-3"))
+    cartesia_tts_model: str = field(default_factory=lambda: _env("CARTESIA_TTS_MODEL", "sonic-3.6"))
 
     # --- API keys ---
     openai_api_key: str = field(default_factory=lambda: _env("OPENAI_API_KEY"))
@@ -80,3 +80,6 @@ class Settings:
 settings = Settings()
 # Effective LLM credentials: LLM_API_KEY wins, else fall back to OPENAI_API_KEY.
 LLM_KEY = settings.llm_api_key or settings.openai_api_key
+# Choices the browser test page may pick per call. Anything else is rejected.
+LLM_CHOICES = ("gpt-4o-mini", "gpt-4.1-mini")
+TTS_CHOICES = ("sarvam", "cartesia")

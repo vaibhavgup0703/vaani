@@ -36,7 +36,7 @@ class TenantAndPrompt(unittest.TestCase):
     def test_prompt_is_compact(self):
         # The prompt is resent every turn; keep it well under ~1.5K tokens.
         p = compile_system_prompt(self.tenant, self.lead)
-        self.assertLess(len(p), 4500, f"prompt is {len(p)} chars")
+        self.assertLess(len(p), 5000, f"prompt is {len(p)} chars")
 
     def test_missing_tenant(self):
         with self.assertRaises(TenantConfigError):

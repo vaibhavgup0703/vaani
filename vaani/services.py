@@ -49,9 +49,10 @@ def build_stt(tenant: Tenant):
     raise ProviderError(f"unknown STT_PROVIDER: {settings.stt_provider!r}")
 
 
-def build_tts(tenant: Tenant):
+def build_tts(tenant: Tenant, provider: str | None = None):
     """Text-to-speech. Sarvam bulbul:v3 is the default; Cartesia is the quality benchmark."""
-    if settings.tts_provider == "sarvam":
+    provider = provider or settings.tts_provider
+    if provider == "sarvam":
         from pipecat.services.sarvam.tts import SarvamTTSService
         from pipecat.transcriptions.language import Language
 
@@ -64,23 +65,28 @@ def build_tts(tenant: Tenant):
                 language=Language.HI,
             ),
         )
-    elif settings.tts_provider == "cartesia":
+    elif provider == "cartesia":
         from pipecat.services.cartesia.tts import CartesiaTTSService
 
         voice_id = tenant.speech.get("tts_voice_cartesia")
         if not voice_id:
             raise ProviderError(
-                f"tenant {tenant.id!r} has no tts_voice_cartesia set in config.json"
+                f"tenant {tenant.tenant_id!r} has no tts_voice_cartesia set in config.json"
             )
+        from pipecat.transcriptions.language import Language
+
         return CartesiaTTSService(
             api_key=settings.cartesia_api_key,
-            voice_id=voice_id,
-            model=settings.cartesia_tts_model,
+            settings=CartesiaTTSService.Settings(
+                voice=voice_id,
+                model=settings.cartesia_tts_model,
+                language=Language.HI,  # default is EN, which reads Hindi with an English accent
+            ),
         )
-    raise ProviderError(f"unknown TTS_PROVIDER: {settings.tts_provider!r}")
+    raise ProviderError(f"unknown TTS_PROVIDER: {provider!r}")
 
 
-def build_llm():
+def build_llm(model: str | None = None):
     from pipecat.services.openai.llm import OpenAILLMService
 
     from vaani.settings import LLM_KEY
@@ -90,7 +96,7 @@ def build_llm():
         api_key=LLM_KEY,
         **kwargs,
         settings=OpenAILLMService.Settings(
-            model=settings.llm_model,
+            model=model or settings.llm_model,
             temperature=0.4,
             max_completion_tokens=120,
         ),

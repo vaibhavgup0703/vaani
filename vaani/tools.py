@@ -1,4 +1,4 @@
-"""The three tools the agent can call: end_call, mark_dnc, flag_human.
+"""The four tools the agent can call: end_call, mark_dnc, flag_human.
 
 Verified against pipecat-ai==1.10.0: a FunctionSchema can carry its own
 ``handler`` directly (no separate register_function call needed) -- the LLM
@@ -16,6 +16,10 @@ from typing import Awaitable, Callable
 
 from vaani.compliance import add_to_dnc
 from vaani.tenant import CallState, Tenant
+from vaani.knowledge import load_facts, price_answer
+from vaani.settings import ROOT
+
+
 
 FinishFn = Callable[[str, str, str], Awaitable[None]]  # (text, ended_by, reason) -> None
 
@@ -27,6 +31,22 @@ def build_tools(tenant: Tenant, state: CallState, finish: FinishFn) -> list:
     from pipecat.services.llm_service import FunctionCallParams
 
     phrases = tenant.phrases
+
+    facts_path = ROOT / "data" / tenant.tenant_id / "facts.json"
+    facts = load_facts(facts_path) if facts_path.exists() else None
+
+    async def lookup_price(params: FunctionCallParams) -> None:
+        a = params.arguments
+        res = price_answer(
+            facts,
+            category = a.get("category", ""),
+            size_mm = a.get("size_mm"),
+            length = a.get("length"),
+            cores = a.get("cores"),
+            gauge = a.get("gauge")
+        )
+        state.log("lookup_price", args=a, status=res["status"])
+        await params.result_callback(res)
 
     async def end_call(params: FunctionCallParams) -> None:
         outcome = params.arguments.get("outcome", "not_interested")
@@ -51,7 +71,7 @@ def build_tools(tenant: Tenant, state: CallState, finish: FinishFn) -> list:
         # Does NOT end the call -- the agent keeps talking after flagging.
         await params.result_callback({"ok": True})
 
-    return [
+    tools = [
         FunctionSchema(
             name="end_call",
             description="End the call because the conversation has reached a natural close.",
@@ -86,3 +106,29 @@ def build_tools(tenant: Tenant, state: CallState, finish: FinishFn) -> list:
             handler=flag_human,
         ),
     ]
+
+    if facts is not None:
+        tools.append(
+            FunctionSchema(
+                name="lookup_price",
+                description=(
+                    "Look up sizes, lengths, gauges and price of a product. "
+                    "Call it whenever the customer asks about rate, size or length. "
+                    "Never say a price that did not come from this tool."
+                ),
+                properties={
+                    "category": {
+                        "type": "string",
+                        "enum": list(facts["categories"]),
+                        "description": "Product type.",
+                    },
+                    "size_mm": {"type": "number", "description": "Wire size in mm, e.g. 16 or 1.5."},
+                    "length": {"type": "number", "description": "Bundle length as a number, e.g. 800 or 90."},
+                    "cores": {"type": "integer", "description": "Number of cores (submersible only)."},
+                    "gauge": {"type": "integer", "description": "Gauge (multistrand only)."},
+                },
+                required=["category"],
+                handler=lookup_price,
+            )
+        )
+    return tools

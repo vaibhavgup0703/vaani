@@ -2,7 +2,7 @@
 # installed (confirmed 2026-10-08). Adding the webrtc extra is the only new
 # requirement for run_webrtc.py. cartesia/deepgram extras are optional --
 # only needed if you set TTS_PROVIDER=cartesia or STT_PROVIDER=deepgram.
-pipecat-ai[sarvam,openai,silero,websocket,webrtc]==1.10.0
+pipecat-ai[sarvam,openai,silero,websocket,webrtc,cartesia]==1.10.0
 fastapi
 uvicorn[standard]
 python-dotenv
@@ -11,6 +11,5 @@ httpx
 loguru
 
 # Uncomment if you A/B test against these:
-# pipecat-ai[cartesia]
 # pipecat-ai[deepgram]
 tzdata                # timezone data for zoneinfo on Windows

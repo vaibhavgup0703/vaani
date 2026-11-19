@@ -46,7 +46,7 @@ class FindProducts(unittest.TestCase):
     def test_single_aluminium_found(self):
         res = price_answer(self.facts, "single_aluminium", size_mm=16, length=800)
         self.assertEqual(res["status"], "found")
-        self.assertEqual(res["product"]["price_inr"], 1435)
+        self.assertIsNone(res["product"]["price_inr"])  # no prices on calls: every category has quote_price false
 
     def test_where_price_is_none(self):
         res = price_answer(self.facts, "single_aluminium", size_mm=12, length=800)
