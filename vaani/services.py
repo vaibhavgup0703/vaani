@@ -28,10 +28,13 @@ def build_stt(tenant: Tenant):
     """Speech-to-text. Sarvam is the default; Deepgram is the fallback for A/B testing."""
     if settings.stt_provider == "sarvam":
         from pipecat.services.sarvam.stt import SarvamSTTService
+        from pipecat.transcriptions.language import Language
 
+        # Fixed to Hindi: auto-detect kept producing Marathi/Gujarati script.
+        # Hindi mode still transcribes the English words dealers mix in.
         return SarvamSTTService(
             api_key=settings.sarvam_api_key,
-            settings=SarvamSTTService.Settings(model=settings.sarvam_stt_model),
+            settings=SarvamSTTService.Settings(model=settings.sarvam_stt_model, language=Language.HI_IN),
         )
     elif settings.stt_provider == "deepgram":
         from pipecat.services.deepgram.stt import DeepgramSTTService

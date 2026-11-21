@@ -68,7 +68,7 @@ async def run_call(
     context = LLMContext([{"role": "system", "content": system_prompt}])
     user_agg, assistant_agg = LLMContextAggregatorPair(
         context,
-        user_params=LLMUserAggregatorParams(vad_analyzer=vad),
+        user_params=LLMUserAggregatorParams(vad_analyzer=vad, user_idle_timeout=5.0),
     )
 
     pipeline = Pipeline(
@@ -84,7 +84,42 @@ async def run_call(
         ),
     )
 
+    # Ending a call: speak the goodbye, then stay on the line for GRACE_SECONDS.
+    # If the caller speaks in that time (or over the goodbye), the ending is
+    # cancelled and the conversation continues -- like a person who hears
+    # "ek minute, aur ek baat..." before putting the phone down.
+    GRACE_SECONDS = 10.0
     _finished = {"done": False}
+    _closing = {"pending": False, "spoken": False, "text": "", "cancellable": False, "timer": None}
+
+    async def _hang_up(after: float) -> None:
+        await asyncio.sleep(after)
+        if _closing["pending"]:
+            _closing["pending"] = False
+            state.log("hang_up")
+            await task.queue_frames([EndFrame()])
+
+    def _start_hangup_timer(after: float) -> None:
+        if _closing["timer"]:
+            _closing["timer"].cancel()
+        _closing["timer"] = asyncio.create_task(_hang_up(after))
+
+    def _cancel_ending() -> None:
+        if _closing["timer"]:
+            _closing["timer"].cancel()
+        _closing.update(pending=False, timer=None)
+        _finished["done"] = False
+        state.ended_by = None
+        state.end_reason = None
+        state.log("end_cancelled")
+
+    @assistant_agg.event_handler("on_assistant_turn_stopped")
+    async def on_assistant_done(aggregator, message):
+        # The goodbye itself finished playing (not the LLM turn that called
+        # end_call, and not cut off): start the grace period.
+        if (_closing["pending"] and not message.interrupted
+                and _closing["text"][:20] in (message.content or "")):
+            _start_hangup_timer(GRACE_SECONDS)
 
     async def finish(text: str, ended_by: str, reason: str) -> None:
         if _finished["done"]:
@@ -92,11 +127,17 @@ async def run_call(
         _finished["done"] = True
         state.ended_by = state.ended_by or ended_by
         state.end_reason = state.end_reason or reason
-        if text:
-            context.add_message({"role": "assistant", "content": text})
-            await task.queue_frames([TTSSpeakFrame(text), EndFrame()])
+        # Only an end_call the agent chose can be undone by the caller speaking;
+        # a do-not-call request or the time limit always ends the call.
+        _closing.update(pending=True, text=text, cancellable=(ended_by == "agent_end_call"))
+        if text and not _closing["spoken"]:
+            # No add_message: assistant_agg records the spoken closing itself.
+            _closing["spoken"] = True
+            await task.queue_frames([TTSSpeakFrame(text)])
+            _start_hangup_timer(30.0)  # safety net if the 'goodbye finished' event never fires
         else:
-            await task.queue_frames([EndFrame()])
+            # Nothing to say, or the goodbye was already said once earlier in the call.
+            _start_hangup_timer(GRACE_SECONDS if text else 0.0)
 
     context.set_tools(build_tools(tenant, state, finish=finish))
 
@@ -112,6 +153,26 @@ async def run_call(
         # No add_message here: assistant_agg records spoken lines itself
         # (adding it by hand produced the opening twice in saved transcripts).
         await task.queue_frames([TTSSpeakFrame(opening_text)])
+
+    # Silence: if the caller says nothing for 5 s after the agent stops speaking,
+    # check the line -- at most once per phrase in a row, reset when they speak.
+    idle_lines = tenant.phrases.get("idle_check") or ["हेलो सर, क्या आप सुन पा रहे हैं?"]
+    _idle = {"count": 0}
+
+    @user_agg.event_handler("on_user_turn_idle")
+    async def on_user_idle(aggregator):
+        if _finished["done"] or _idle["count"] >= len(idle_lines):
+            return
+        line = idle_lines[_idle["count"]]
+        _idle["count"] += 1
+        state.log("idle_check", n=_idle["count"])
+        await task.queue_frames([TTSSpeakFrame(line)])
+
+    @user_agg.event_handler("on_user_turn_started")
+    async def on_user_started(aggregator, strategy):
+        _idle["count"] = 0
+        if _closing["pending"] and _closing["cancellable"]:
+            _cancel_ending()  # the caller still wants to talk
 
     if has_client_handshake:
 
