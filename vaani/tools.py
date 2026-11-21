@@ -1,4 +1,4 @@
-"""The four tools the agent can call: end_call, mark_dnc, flag_human.
+"""The tools the agent can call: end_call, mark_dnc, flag_human, lookup_price, lookup_knowledge.
 
 Verified against pipecat-ai==1.10.0: a FunctionSchema can carry its own
 ``handler`` directly (no separate register_function call needed) -- the LLM
@@ -16,7 +16,10 @@ from typing import Awaitable, Callable
 
 from vaani.compliance import add_to_dnc
 from vaani.tenant import CallState, Tenant
+from loguru import logger
+
 from vaani.knowledge import load_facts, price_answer
+from vaani.rag import embed_query, knowledge_answer, load_index
 from vaani.settings import ROOT
 
 
@@ -28,12 +31,17 @@ def build_tools(tenant: Tenant, state: CallState, finish: FinishFn) -> list:
     """Returns a list of FunctionSchema objects, ready to pass straight into
     LLMContext(..., tools=build_tools(...))."""
     from pipecat.adapters.schemas.function_schema import FunctionSchema
+    from pipecat.frames.frames import FunctionCallResultProperties
     from pipecat.services.llm_service import FunctionCallParams
+
+    # After end_call / mark_dnc the goodbye is spoken by code; don't let the LLM add another.
+    no_reply = FunctionCallResultProperties(run_llm=False)
 
     phrases = tenant.phrases
 
     facts_path = ROOT / "data" / tenant.tenant_id / "facts.json"
     facts = load_facts(facts_path) if facts_path.exists() else None
+    index = load_index(tenant.tenant_id)  # None if this tenant has no knowledge index
 
     async def lookup_price(params: FunctionCallParams) -> None:
         a = params.arguments
@@ -48,12 +56,29 @@ def build_tools(tenant: Tenant, state: CallState, finish: FinishFn) -> list:
         state.log("lookup_price", args=a, status=res["status"])
         await params.result_callback(res)
 
+    async def lookup_knowledge(params: FunctionCallParams) -> None:
+        query = (params.arguments.get("query") or "").strip()
+        res = {"status": "not_found"}
+        if query:
+            try:
+                res = knowledge_answer(index, await embed_query(query))
+            except Exception as e:  # network/API trouble must not crash the call
+                logger.warning(f"lookup_knowledge failed: {e}")
+                res = {"status": "error"}
+        hits = res.get("results", [])
+        state.log("lookup_knowledge", query=query, status=res["status"],
+                  hits=[(h["id"], h["score"]) for h in hits])
+        # The LLM only needs the text; ids and scores stay in our log.
+        await params.result_callback(
+            {"status": res["status"], "results": [{"title": h["title"], "text": h["text"]} for h in hits]}
+        )
+
     async def end_call(params: FunctionCallParams) -> None:
         outcome = params.arguments.get("outcome", "not_interested")
         state.log("end_call", outcome=outcome)
         state.ended_by = "agent_end_call"
         state.end_reason = outcome
-        await params.result_callback({"ok": True})
+        await params.result_callback({"ok": True}, properties=no_reply)
         text = phrases["closing_success"] if outcome == "sample_requested" else phrases["closing_generic"]
         await finish(text, "agent_end_call", outcome)
 
@@ -61,7 +86,7 @@ def build_tools(tenant: Tenant, state: CallState, finish: FinishFn) -> list:
         state.dnc_requested = True
         state.log("mark_dnc")
         add_to_dnc(state.lead.phone)
-        await params.result_callback({"ok": True})
+        await params.result_callback({"ok": True}, properties=no_reply)
         await finish(phrases["closing_dnc"], "dnc", "caller_requested_dnc")
 
     async def flag_human(params: FunctionCallParams) -> None:
@@ -112,9 +137,8 @@ def build_tools(tenant: Tenant, state: CallState, finish: FinishFn) -> list:
             FunctionSchema(
                 name="lookup_price",
                 description=(
-                    "Look up sizes, lengths, gauges and price of a product. "
-                    "Call it whenever the customer asks about rate, size or length. "
-                    "Never say a price that did not come from this tool."
+                    "Look up which sizes, lengths and gauges we make for a product. "
+                    "Call it when the customer asks about size, length or gauge."
                 ),
                 properties={
                     "category": {
@@ -129,6 +153,22 @@ def build_tools(tenant: Tenant, state: CallState, finish: FinishFn) -> list:
                 },
                 required=["category"],
                 handler=lookup_price,
+            )
+        )
+
+    if index is not None:
+        tools.append(
+            FunctionSchema(
+                name="lookup_knowledge",
+                description=(
+                    "Search the company knowledge base: delivery, payment, samples, quality, "
+                    "PVC, brands, ordering, private label, certifications and product types."
+                ),
+                properties={
+                    "query": {"type": "string", "description": "The caller's question as a short search phrase."},
+                },
+                required=["query"],
+                handler=lookup_knowledge,
             )
         )
     return tools
