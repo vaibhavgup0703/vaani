@@ -129,13 +129,16 @@ def build_llm(model: str | None = None):
     )
 
 
-def build_gemini_live(model: str, voice: str, turns: str):
+def build_gemini_live(model: str, voice: str, turns: str, language: str = "hi-IN"):
     """Gemini Live: one speech-to-speech model replaces STT + LLM + TTS.
 
     turns="local":  server-side VAD disabled -- our Silero VAD + Smart Turn decide
                     when the caller has finished and tell Gemini (activity_start/end).
     turns="gemini": Gemini's own VAD decides; Pipecat then gets no user-turn events.
+    language: the caller's language (settings.LANGUAGES), e.g. "ta-IN". Gemini speaks it,
+              and transcribes the caller with it as a hint.
     """
+    from google.genai.types import AudioTranscriptionConfig
     from pipecat.services.google.gemini_live.llm import (
         ContextWindowCompressionParams,
         GeminiLiveLLMService,
@@ -143,14 +146,24 @@ def build_gemini_live(model: str, voice: str, turns: str):
     )
     from pipecat.transcriptions.language import Language
 
-    return GeminiLiveLLMService(
+    class GeminiLiveWithLanguageHint(GeminiLiveLLMService):
+        """Pipecat 1.10 builds the transcription config with no language hint and does
+        not let us pass one. Without it Gemini wrote Hindi as Spanish (25 Nov calls) and
+        Tamil in Latin letters (test, 2 Dec). This overrides a PRIVATE Pipecat method:
+        re-check it whenever pipecat-ai is upgraded."""
+
+        async def _connection_task_handler(self, config):
+            config.input_audio_transcription = AudioTranscriptionConfig(language_codes=[language])
+            return await super()._connection_task_handler(config)
+
+    return GeminiLiveWithLanguageHint(
         api_key=_gemini_key(),
         # google-genai defaults to API "v1", which has no Live endpoint (HTTP 404).
         http_options={"api_version": "v1beta"},
         settings=GeminiLiveLLMService.Settings(
             model=f"models/{model}",
             voice=voice,
-            language=Language.HI_IN,
+            language=Language(language),
             temperature=0.4,
             vad=GeminiVADParams(disabled=True) if turns == "local" else None,
             # Without compression an audio session ends at 15 minutes.

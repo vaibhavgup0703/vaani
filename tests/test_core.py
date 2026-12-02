@@ -9,6 +9,11 @@ from vaani.prompt import compile_system_prompt, opening_line
 from vaani.tenant import CallState, Lead, Tenant, TenantConfigError
 
 
+# Our own budget, not a provider limit: the system prompt is sent with every turn.
+# Raised 5000 -> 5500 on 2 Dec 2026 (approved) to fit the price list + free sample offer line.
+PROMPT_LIMIT = 5500
+
+
 class TenantAndPrompt(unittest.TestCase):
     def setUp(self):
         self.tenant = Tenant.load("demo_wires")
@@ -36,7 +41,7 @@ class TenantAndPrompt(unittest.TestCase):
     def test_prompt_is_compact(self):
         # The prompt is resent every turn; keep it well under ~1.5K tokens.
         p = compile_system_prompt(self.tenant, self.lead)
-        self.assertLess(len(p), 5000, f"prompt is {len(p)} chars")
+        self.assertLess(len(p), PROMPT_LIMIT, f"prompt is {len(p)} chars")
 
     def test_live_prompt_tells_gemini_to_say_the_goodbye(self):
         cascade = compile_system_prompt(self.tenant, self.lead)
@@ -44,7 +49,7 @@ class TenantAndPrompt(unittest.TestCase):
         self.assertIn("Do not say goodbye yourself", cascade)
         self.assertNotIn("Do not say goodbye yourself", live)
         self.assertIn("Say the line end_call/mark_dnc returns, exactly.", live)
-        self.assertLess(len(live), 5000, f"live prompt is {len(live)} chars")
+        self.assertLess(len(live), PROMPT_LIMIT, f"live prompt is {len(live)} chars")
 
     def test_missing_tenant(self):
         with self.assertRaises(TenantConfigError):
@@ -169,6 +174,144 @@ class PipelineChoices(unittest.TestCase):
         line = say_exactly("जी धन्यवाद सर, आपका दिन शुभ रहे।")
         self.assertTrue(line.startswith(CONTROL))
         self.assertIn("जी धन्यवाद सर, आपका दिन शुभ रहे।", line)
+
+
+class CallerLanguage(unittest.TestCase):
+    def setUp(self):
+        self.tenant = Tenant.load("demo_wires")
+
+    def prompt(self, language, realtime=True):
+        lead = Lead(phone="+919876543210", shop_name="Surya", language=language)
+        return compile_system_prompt(self.tenant, lead, realtime=realtime)
+
+    def test_hindi_keeps_the_tuned_hindi_rules(self):
+        p = self.prompt("hi-IN")
+        self.assertIn("Speak Hindi", p)
+        self.assertIn("ढाई mm", p)
+        self.assertIn("Say the line end_call/mark_dnc returns, exactly.", p)
+
+    def test_tamil_gets_tamil_rules_and_no_hindi_style(self):
+        p = self.prompt("ta-IN")
+        self.assertIn("Speak ONLY Tamil", p)
+        self.assertNotIn("Speak Hindi", p)
+        self.assertNotIn("ढाई mm", p)
+        self.assertIn("in Tamil, keeping its meaning", p)   # the goodbye line
+
+    def test_every_language_fits_and_has_no_placeholders(self):
+        from vaani.settings import LANGUAGES
+        for language in LANGUAGES:
+            for realtime in (False, True):
+                p = self.prompt(language, realtime)
+                self.assertLess(len(p), PROMPT_LIMIT, f"{language} realtime={realtime}: {len(p)} chars")
+                self.assertNotIn("{", p)
+
+    def test_never_ends_without_the_customers_ok(self):
+        from vaani.settings import LANGUAGES
+        for language in LANGUAGES:
+            p = self.prompt(language)
+            self.assertIn("or shall I end the call?", p)
+            self.assertIn("never in the same reply where you answer their question", p)
+
+    def test_say_exactly_in_another_language(self):
+        from vaani.bot import CONTROL, say_exactly
+        hindi = say_exactly("जी धन्यवाद सर")
+        self.assertIn("word for word", hindi)
+        tamil = say_exactly("जी धन्यवाद सर", "ta-IN")
+        self.assertTrue(tamil.startswith(CONTROL))   # still filtered out of the transcript
+        self.assertIn("in Tamil", tamil)
+        self.assertIn("जी धन्यवाद सर", tamil)
+
+
+class SentenceJoining(unittest.TestCase):
+    def test_fragments_become_sentences(self):
+        from vaani.captions import SentenceJoiner
+        j = SentenceJoiner()
+        self.assertEqual(j.add("Yes, we have "), [])
+        self.assertEqual(j.add("submersible cable. Shall I "), ["Yes, we have submersible cable."])
+        self.assertEqual(j.add("send the list?"), ["Shall I send the list?"])
+        self.assertEqual(j.flush(), "")
+
+    def test_decimal_point_is_not_a_sentence_end(self):
+        from vaani.captions import SentenceJoiner
+        j = SentenceJoiner()
+        self.assertEqual(j.add("We make 2.5 mm wire. "), ["We make 2.5 mm wire."])
+
+    def test_hindi_danda_ends_a_sentence(self):
+        from vaani.captions import SentenceJoiner
+        j = SentenceJoiner()
+        self.assertEqual(j.add("जी सर। हाँ"), ["जी सर।"])
+        self.assertEqual(j.flush(), "हाँ")
+
+
+class FakeViewer:
+    def __init__(self, broken=False):
+        self.got, self.broken = [], broken
+
+    async def send_json(self, message):
+        if self.broken:
+            raise RuntimeError("tab closed")
+        self.got.append(message)
+
+
+class CaptionHubTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        from vaani.captions import CaptionHub
+        self.calls = []
+
+        async def fake_translate(text, source, target, speaker_gender=None):
+            self.calls.append((text, source, target, speaker_gender))
+            return f"[{target}] {text}"
+
+        self.hub = CaptionHub(translate=fake_translate)
+
+    async def test_same_language_is_not_translated(self):
+        v = FakeViewer()
+        self.hub.join("r", v, "ta-IN")
+        await self.hub.publish("r", "customer", "வணக்கம்", "ta-IN")
+        self.assertEqual(self.calls, [])
+        self.assertEqual(v.got[0]["text"], "வணக்கம்")
+
+    async def test_agent_is_translated_as_male_customer_without_gender(self):
+        self.hub.join("r", FakeViewer(), "hi-IN")
+        await self.hub.publish("r", "agent", "hello", "en-IN")
+        await self.hub.publish("r", "customer", "hi", "en-IN")
+        self.assertEqual(self.calls, [("hello", "en-IN", "hi-IN", "Male"), ("hi", "en-IN", "hi-IN", None)])
+
+    async def test_two_viewers_same_language_one_translation(self):
+        a, b = FakeViewer(), FakeViewer()
+        self.hub.join("r", a, "hi-IN")
+        self.hub.join("r", b, "hi-IN")
+        await self.hub.publish("r", "customer", "hello", "en-IN")
+        self.assertEqual(len(self.calls), 1)
+        self.assertEqual(a.got[0]["text"], "[hi-IN] hello")
+        self.assertEqual(b.got[0]["text"], "[hi-IN] hello")
+
+    async def test_empty_text_and_empty_room_do_nothing(self):
+        v = FakeViewer()
+        self.hub.join("r", v, "hi-IN")
+        await self.hub.publish("r", "customer", "   ", "en-IN")
+        await self.hub.publish("nobody-here", "customer", "hello", "en-IN")
+        self.assertEqual(self.calls, [])
+        self.assertEqual(v.got, [])
+
+    async def test_closed_viewer_is_dropped_others_still_get_it(self):
+        good, gone = FakeViewer(), FakeViewer(broken=True)
+        self.hub.join("r", good, "hi-IN")
+        self.hub.join("r", gone, "hi-IN")
+        await self.hub.publish("r", "customer", "hello", "en-IN")
+        self.assertEqual(len(good.got), 1)
+        self.assertEqual(self.hub.viewers("r"), 1)
+
+    async def test_failed_translation_still_shows_the_original(self):
+        from vaani.captions import CaptionHub
+
+        async def broken(*a, **k):
+            raise RuntimeError("network down")
+
+        hub, v = CaptionHub(translate=broken), FakeViewer()
+        hub.join("r", v, "hi-IN")
+        await hub.publish("r", "customer", "hello", "en-IN")
+        self.assertEqual(v.got[0]["text"], "hello")
 
 
 if __name__ == "__main__":

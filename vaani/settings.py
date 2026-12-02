@@ -103,3 +103,12 @@ LIVE_VOICE_CHOICES = ("Charon", "Puck", "Fenrir", "Orus", "Kore")  # first four 
 #   local : our Silero VAD + Smart Turn (idle check and goodbye grace keep working)
 #   gemini: Gemini's built-in VAD (idle check and goodbye grace are OFF in this mode)
 TURN_CHOICES = ("local", "gemini")
+# "My language" on both pages: the customer's language (what the agent speaks,
+# gemini_live only) and the salesman's caption language. Code -> name for the prompt.
+LANGUAGES = {
+    "hi-IN": "Hindi", "en-IN": "English", "ta-IN": "Tamil", "te-IN": "Telugu",
+    "kn-IN": "Kannada", "ml-IN": "Malayalam", "mr-IN": "Marathi",
+    "gu-IN": "Gujarati", "bn-IN": "Bengali",
+}
+LANGUAGE_CHOICES = tuple(LANGUAGES)
+DEFAULT_LANGUAGE = "hi-IN"   # the cascade (Sarvam STT/TTS) is set up for Hindi only

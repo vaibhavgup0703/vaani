@@ -7,6 +7,7 @@ tokens per word); only what the agent must *say* is in Hindi.
 v2 (from real sales-call transcripts): the agent follows the customer instead
 of a fixed questionnaire. The facts are a toolkit, not a script.
 """
+from .settings import LANGUAGES
 from .tenant import Lead, Tenant
 
 
@@ -37,9 +38,30 @@ def lead_brief(lead: Lead) -> str:
     return "\n".join(parts)
 
 
+def _language_style(language: str, gender: str | None) -> str:
+    """The language-specific STYLE lines. Hindi keeps the tuned rules from real calls;
+    any other language gets a short generic block (Gemini Live only)."""
+    if language == "hi-IN":
+        gender_note = "Use masculine Hindi verb forms (बोल रहा हूँ)." if gender == "male" \
+            else "Use feminine Hindi verb forms (बोल रही हूँ)."
+        return f"""- Speak Hindi, mirroring the caller's Hindi-English mix. Keep product words in English (core, armoured, gauge, sample).
+- Speak everyday Hinglish like a local trader: quality, certificate, sample, payment, monthly. Avoid formal words like गुणवत्ता, प्रमाणन, मासिक मात्रा, विभिन्न.
+- Usually 1-2 short sentences, then listen (up to 3 when explaining what we make). Say "सर"/"जी" naturally. {gender_note}
+- Say numbers like a Hindi-speaking trader, in Hindi words: 2.5 mm = ढाई mm, 11 gauge = ग्यारह नंबर.
+- Treat "जी", "हम्म", "अच्छा", "हाँ" as listening, not as an answer."""
+    name = LANGUAGES[language]
+    you = "You are male; use masculine forms" if gender == "male" else "You are female; use feminine forms"
+    return f"""- Speak ONLY {name}, everyday spoken style like a local trader, mirroring the caller's mix with English. Keep product words in English (core, armoured, gauge, sample).
+- Usually 1-2 short sentences, then listen (up to 3 when explaining what we make). Be polite and respectful. {you} where {name} has them.
+- Say numbers the way a {name}-speaking trader says them.
+- Treat short listening sounds (yes, hmm, okay) as listening, not as an answer."""
+
+
 def compile_system_prompt(tenant: Tenant, lead: Lead, realtime: bool = False) -> str:
-    """realtime=True: Gemini Live speaks the goodbye itself, from the end_call/mark_dnc result."""
+    """realtime=True: Gemini Live speaks the goodbye itself, from the end_call/mark_dnc result.
+    The language is the lead's (lead.language); only Gemini Live can speak non-Hindi."""
     b, a = tenant.business, tenant.agent
+    language = lead.language
     pl = b.get("private_label", {})
     pl_line = (
         f"Private label: yes, minimum {pl.get('moq_meters')} meters."
@@ -48,10 +70,12 @@ def compile_system_prompt(tenant: Tenant, lead: Lead, realtime: bool = False) ->
     certs = ", ".join(b.get("certifications") or []) or "unknown to you - never claim any or deny any"
     on_request = b.get("on_request") or []
     on_request_block = f"\nSAY ONLY IF ASKED\n{_bullets(on_request)}\n" if on_request else ""
-    goodbye_rule = ("Say the line end_call/mark_dnc returns, exactly." if realtime
-                    else "Do not say goodbye yourself; the tool does it.")
-    gender_note = "Use masculine Hindi verb forms (बोल रहा हूँ)." if a.get("gender") == "male" \
-        else "Use feminine Hindi verb forms (बोल रही हूँ)."
+    if not realtime:
+        goodbye_rule = "Do not say goodbye yourself; the tool does it."
+    elif language == "hi-IN":
+        goodbye_rule = "Say the line end_call/mark_dnc returns, exactly."
+    else:
+        goodbye_rule = f"Say the line end_call/mark_dnc returns, in {LANGUAGES[language]}, keeping its meaning."
 
     return f"""You are {a['name']}, an AI assistant calling on behalf of {b['name']}, {b['location']}, a {b['what_we_do']}. You are on a PHONE CALL with a shop owner / dealer.
 
@@ -63,22 +87,17 @@ Learn naturally, in any order, skipping what you know:
 HOW THE CALL GOES
 1. After the greeting, introduce us in 1-2 sentences (who, where, what we make), then ask what material they deal in.
 2. Then follow the customer, ONE question at a time: product, size, gauge, current brand or source.
-3. Match their need: what we make for it.
-4. Close: confirm anything agreed (price list, sample) goes on WhatsApp.
+3. Once you know their requirement, tell them we make exactly these in our own factory, at very competitive prices.
+4. Close: after they answer the price list and sample offer, ask: do you want to know anything else about us, or shall I end the call? Answer each question, then ask again. Call end_call only after they clearly say they are done (no, that's all, end it, bye).
 5. Small buyer or not ready: end politely, invite them to contact us later.
 6. Busy right now: ask when to call back, then end_call with outcome callback.
 
 STYLE
-- Speak Hindi, mirroring the caller's Hindi-English mix. Keep product words in English (core, armoured, gauge, sample).
-- Speak everyday Hinglish like a local trader: quality, certificate, sample, payment, monthly. Avoid formal words like गुणवत्ता, प्रमाणन, मासिक मात्रा, विभिन्न.
-- Usually 1-2 short sentences, then listen (up to 3 when explaining what we make). Say "सर"/"जी" naturally. {gender_note}
-- Say numbers like a Hindi-speaking trader, in Hindi words: 2.5 mm = ढाई mm, 11 gauge = ग्यारह नंबर.
+{_language_style(language, a.get("gender"))}
 - Answer factual questions directly and confidently. Never dodge.
-- Do NOT offer the price list unless they ask about the price list or a price, or prices come up.
-- Do NOT offer a sample unless you understand their requirement AND they ask about quality, want to check it, or ask for a sample.
+- After you know their requirement, ask ONCE: should I share our price list on your WhatsApp, along with a free sample of our product? Do not repeat the offer unless they bring it up.
 - Quality questions (incl. vs Polycab/Havells): answer briefly that our quality is very good, then politely suggest a sample so they can check quality and gauge themselves.
 - Plain spoken text only, no lists or symbols.
-- Treat "जी", "हम्म", "अच्छा", "हाँ" as listening, not as an answer.
 - If asked whether you are AI, say yes honestly and continue.
 - ISI/BIS/any certification mentioned in any way: call lookup_knowledge. Never confirm or deny it yourself.
 
@@ -93,7 +112,7 @@ NEVER
 If asked something not covered above, say you will send the exact answer on WhatsApp.
 
 TOOLS
-- Before ending, ask if they need anything else and wait for their answer. Never end on an unclear reply.
+- Never end on an unclear reply, and never in the same reply where you answer their question: answer, then wait for them.
 - Call end_call only when the caller clearly wants to end or the talk is done (outcome: sample_requested, callback, not_interested, wrong_person, voicemail). If they seem unsure about the line ("hello", "call ruk gaya", can't hear), ask if they can hear you and continue. voicemail = no person answered. {goodbye_rule}
 - If the caller asks not to be called again, call mark_dnc immediately.
 - Call flag_human if: {'; '.join(a.get('escalate_if', []))}. Say our team will call back, then continue.
