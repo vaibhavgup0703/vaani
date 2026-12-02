@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vaani Interpreter</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --text:#1b1f24; --muted:#6b7380; --line:#e3e6ea;
+          --me:#e6f0ff; --them:#ffffff; --sys:#fff7e0; --accent:#2f6fed; --ok:#1f9d55; --warn:#c2410c; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#111418; --card:#1a1e24; --text:#e8ebef; --muted:#97a0ab; --line:#2a3038;
+            --me:#1d2b45; --them:#1f242b; --sys:#3a3220; --accent:#6c9bff; --ok:#3ccf7d; --warn:#ff8a4c; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.4 system-ui, sans-serif; background:var(--bg); color:var(--text); }
+  header { position:sticky; top:0; background:var(--card); border-bottom:1px solid var(--line); padding:12px 16px; }
+  h1 { font-size:17px; margin:0 0 8px; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  label { font-size:12px; color:var(--muted); display:flex; flex-direction:column; gap:2px; }
+  select, input, button { font:inherit; padding:6px 8px; border:1px solid var(--line); border-radius:8px;
+                          background:var(--card); color:var(--text); }
+  button { cursor:pointer; }
+  button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+  #status { margin-left:auto; font-size:13px; padding:4px 10px; border-radius:999px; background:var(--line); }
+  #status.live { background:var(--ok); color:#fff; }
+  #status.busy { background:var(--accent); color:#fff; }
+  #status.err  { background:var(--warn); color:#fff; }
+  .hint { font-size:12px; color:var(--muted); margin-top:6px; }
+  main { padding:16px; max-width:760px; margin:0 auto; display:flex; flex-direction:column; gap:10px; }
+  .bubble { max-width:85%; padding:8px 12px; border-radius:12px; border:1px solid var(--line); }
+  .bubble.me { align-self:flex-end; background:var(--me); }
+  .bubble.them { align-self:flex-start; background:var(--them); }
+  .bubble.system { align-self:center; background:var(--sys); font-size:13px; }
+  .orig { font-size:13px; color:var(--muted); }
+  .trans { font-size:17px; margin-top:2px; }
+  .meta { font-size:11px; color:var(--muted); margin-top:4px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Vaani Interpreter <small style="color:var(--muted);font-weight:400">v0</small></h1>
+  <div class="row">
+    <label>Room <input id="room" value="demo" size="8"></label>
+    <label>Engine <select id="engine"><option value="sarvam">Sarvam (turn-based)</option><option value="gemini" selected>Gemini Live (continuous)</option></select></label>
+    <label>I am <select id="role"><option value="sales">Sales</option><option value="customer">Customer</option></select></label>
+    <label>I speak <select id="speak"></select></label>
+    <label>I hear <select id="hear"></select></label>
+    <button id="join" class="primary">Join</button>
+    <button id="mic" disabled>Mic: off</button>
+    <span id="status">not connected</span>
+  </div>
+  <div class="hint"><span id="hint"></span> <span id="presence"></span></div>
+</header>
+<main id="log"></main>
+
+<!-- Browser VAD (Silero model in the page). Versions from docs.vad.ricky0123.com -->
+<script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/ort.wasm.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@ricky0123/vad-web@0.0.31/dist/bundle.min.js"></script>
+<script>
+const LANGS = { "hi-IN":"Hindi", "en-IN":"English", "ta-IN":"Tamil", "te-IN":"Telugu", "kn-IN":"Kannada",
+                "ml-IN":"Malayalam", "mr-IN":"Marathi", "gu-IN":"Gujarati", "bn-IN":"Bengali" };
+// Step 1 test: sales Hindi -> customer English, both of which you understand.
+const DEFAULTS = { sales:{speak:"hi-IN", hear:"hi-IN"}, customer:{speak:"en-IN", hear:"en-IN"} };
+
+const $ = (id) => document.getElementById(id);
+let ws = null, myvad = null, micOn = false, playing = false;
+let engine = "gemini";               // fixed at Join; both tabs in a room must use the same one
+let micCtx = null, playCtx = null, playAt = 0;   // gemini: mic streaming + gapless playback
+const liveBubbles = {};                // gemini: speaker role -> the bubble being filled right now
+const audioQueue = [];
+
+for (const sel of [$("speak"), $("hear")])
+  for (const [code, name] of Object.entries(LANGS)) sel.add(new Option(name, code));
+
+function applyDefaults() {
+  const d = DEFAULTS[$("role").value];
+  $("speak").value = d.speak; $("hear").value = d.hear;
+}
+const params = new URLSearchParams(location.search);
+if (params.get("role") in DEFAULTS) $("role").value = params.get("role");
+if (params.get("room")) $("room").value = params.get("room");
+if (["gemini", "sarvam"].includes(params.get("engine"))) $("engine").value = params.get("engine");
+const HINTS = { sarvam: "Speak 1–2 sentences, then pause. Translation starts when you stop.",
+                gemini: "Continuous: translation plays while you talk. Use HEADPHONES (echo). Test data only (free tier)." };
+const showHint = () => { $("hint").textContent = HINTS[$("engine").value]; };
+showHint();
+$("engine").onchange = showHint;
+applyDefaults();
+$("role").onchange = applyDefaults;
+
+function setStatus(text, kind = "") { const s = $("status"); s.textContent = text; s.className = kind; }
+
+// Float32 samples (-1..1) at 16 kHz -> 16-bit PCM WAV bytes, the format Sarvam STT prefers.
+function toWav(samples, rate = 16000) {
+  const buf = new ArrayBuffer(44 + samples.length * 2), v = new DataView(buf);
+  const str = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  str(0, "RIFF"); v.setUint32(4, 36 + samples.length * 2, true); str(8, "WAVE");
+  str(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  str(36, "data"); v.setUint32(40, samples.length * 2, true);
+  for (let i = 0; i < samples.length; i++) {
+    const x = Math.max(-1, Math.min(1, samples[i]));
+    v.setInt16(44 + i * 2, x < 0 ? x * 0x8000 : x * 0x7fff, true);
+  }
+  return buf;
+}
+
+function addBubble(m) {
+  const b = document.createElement("div");
+  b.className = "bubble " + m.who;
+  const orig = document.createElement("div"); orig.className = "orig"; orig.textContent = m.original;
+  const trans = document.createElement("div"); trans.className = "trans"; trans.textContent = m.translated || "—";
+  b.append(orig, trans);
+  const meta = [];
+  if (m.note) meta.push(m.note);
+  if (m.speech_s) meta.push(`spoke ${m.speech_s} s`);
+  if (m.timing) meta.push(`stt ${m.timing.stt_ms} · translate ${m.timing.mt_ms} · tts ${m.timing.tts_ms} · total ${m.timing.total_ms} ms`);
+  if (meta.length) { const x = document.createElement("div"); x.className = "meta"; x.textContent = meta.join(" | "); b.append(x); }
+  $("log").append(b);
+  b.scrollIntoView({ behavior: "smooth", block: "end" });
+}
+
+function listenIfIdle() {
+  if (engine === "gemini") { setStatus(micOn ? "streaming" : "mic off", micOn ? "live" : ""); return; }
+  if (!myvad) return;
+  if (micOn && !playing) { myvad.start(); setStatus("listening", "live"); }
+  else { myvad.pause(); if (!playing) setStatus(micOn ? "listening" : "mic off"); }
+}
+
+function setMic(on) { micOn = on; $("mic").textContent = "Mic: " + (on ? "on" : "off"); listenIfIdle(); }
+
+// Play translations one after another; stop listening meanwhile so the mic doesn't re-translate them (echo).
+function playNext() {
+  const item = audioQueue.shift();
+  if (!item) { playing = false; listenIfIdle(); return; }
+  playing = true; if (myvad) myvad.pause(); setStatus("playing translation", "busy");
+  const a = new Audio("data:audio/wav;base64," + item.audio);
+  a.onplaying = () => {   // tell the server: the listener hears it now (for the delay log)
+    if (item.id && ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "played", id: item.id }));
+  };
+  a.onended = playNext; a.onerror = playNext;
+  a.play().catch(playNext);
+}
+
+// ---------------------------------------------------------------- gemini engine
+// Mic -> 16 kHz Float32 frames (AudioWorklet, runs on the audio thread) -> 100 ms Int16 chunks -> server.
+const CAPTURE_WORKLET = `
+class Capture extends AudioWorkletProcessor {
+  process(inputs) { const ch = inputs[0][0]; if (ch) this.port.postMessage(ch.slice(0)); return true; }
+}
+registerProcessor("capture", Capture);`;
+
+async function startStreaming() {
+  if (micCtx) return;
+  const stream = await navigator.mediaDevices.getUserMedia({
+    audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  micCtx = new AudioContext({ sampleRate: 16000 });   // Chrome/Edge resample the mic to 16 kHz for us
+  const url = URL.createObjectURL(new Blob([CAPTURE_WORKLET], { type: "application/javascript" }));
+  await micCtx.audioWorklet.addModule(url);
+  const node = new AudioWorkletNode(micCtx, "capture");
+  const silent = micCtx.createGain(); silent.gain.value = 0;   // keeps the node running, plays nothing
+  micCtx.createMediaStreamSource(stream).connect(node); node.connect(silent).connect(micCtx.destination);
+  const chunk = new Int16Array(1600); let n = 0;               // 1600 samples = 100 ms at 16 kHz
+  node.port.onmessage = (e) => {
+    if (engine !== "gemini" || !micOn || !ws || ws.readyState !== WebSocket.OPEN) { n = 0; return; }
+    for (const x0 of e.data) {
+      const x = Math.max(-1, Math.min(1, x0));
+      chunk[n++] = x < 0 ? x * 0x8000 : x * 0x7fff;
+      if (n === chunk.length) { ws.send(chunk.buffer.slice(0)); n = 0; }
+    }
+  };
+}
+
+// Translated audio arrives as many small raw PCM chunks (24 kHz). Schedule each right after the
+// previous one so they play as one smooth voice instead of clicks and gaps.
+function playPcmChunk(b64) {
+  if (!playCtx) playCtx = new AudioContext({ sampleRate: 24000 });
+  const bin = atob(b64), n = bin.length >> 1;
+  const buf = playCtx.createBuffer(1, n, 24000), ch = buf.getChannelData(0);
+  for (let i = 0; i < n; i++) {
+    let v = bin.charCodeAt(2 * i) | (bin.charCodeAt(2 * i + 1) << 8);   // little-endian int16
+    if (v >= 0x8000) v -= 0x10000;
+    ch[i] = v / 0x8000;
+  }
+  const src = playCtx.createBufferSource(); src.buffer = buf; src.connect(playCtx.destination);
+  const at = Math.max(playCtx.currentTime + 0.05, playAt);
+  src.start(at); playAt = at + buf.duration;
+}
+
+// Live captions: text arrives word by word; fill one bubble per speaker until "live_end".
+function liveText(m) {
+  let b = liveBubbles[m.speaker];
+  if (!b) {
+    const el = document.createElement("div");
+    el.className = "bubble " + (m.speaker === $("role").value ? "me" : "them");
+    const orig = document.createElement("div"); orig.className = "orig";
+    const trans = document.createElement("div"); trans.className = "trans";
+    el.append(orig, trans); $("log").append(el);
+    b = liveBubbles[m.speaker] = { el, original: orig, translated: trans };
+  }
+  b[m.field].textContent += m.text;
+  b.el.scrollIntoView({ behavior: "smooth", block: "end" });
+}
+
+function liveEnd(m) {
+  const b = liveBubbles[m.speaker]; if (!b) return;
+  delete liveBubbles[m.speaker];
+  const meta = [];
+  if (m.speech_s) meta.push(`spoke ~${m.speech_s} s`);
+  if (m.lag_ms != null) meta.push(`lag ${m.lag_ms} ms`);
+  if (meta.length) { const x = document.createElement("div"); x.className = "meta"; x.textContent = meta.join(" | "); b.el.append(x); }
+}
+
+function sendTurn(audio) {
+  if (!ws || ws.readyState !== WebSocket.OPEN) return;
+  const max = 16000 * 29;                          // Sarvam STT accepts up to 30 s per request
+  ws.send(toWav(audio.length > max ? audio.subarray(0, max) : audio));
+  setStatus("translating…", "busy");
+}
+
+async function join() {
+  if (ws) ws.close();
+  const role = $("role").value, room = $("room").value.trim() || "demo";
+  engine = $("engine").value;
+  if (!playCtx) playCtx = new AudioContext({ sampleRate: 24000 });   // created on the Join click (autoplay rule)
+  const proto = location.protocol === "https:" ? "wss" : "ws";
+  ws = new WebSocket(`${proto}://${location.host}/ws/${encodeURIComponent(room)}/${role}`);
+  ws.onopen = () => {
+    ws.send(JSON.stringify({ speak: $("speak").value, hear: $("hear").value, engine }));
+    $("mic").disabled = false; setMic(true);
+  };
+  ws.onmessage = (ev) => {
+    const m = JSON.parse(ev.data);
+    if (m.type === "turn") { addBubble(m); if (m.audio) { audioQueue.push({ audio: m.audio, id: m.id }); if (!playing) playNext(); } else if (!playing) listenIfIdle(); }
+    else if (m.type === "live") liveText(m);
+    else if (m.type === "live_end") liveEnd(m);
+    else if (m.type === "audio_chunk") playPcmChunk(m.audio);
+    else if (m.type === "state" && m.state === "heard_nothing") listenIfIdle();
+    else if (m.type === "presence") $("presence").textContent = "Online: " + m.online.join(", ");
+    else if (m.type === "error") { setStatus("error", "err"); addBubble({ who: "system", original: "Error", translated: m.message }); }
+  };
+  ws.onclose = () => { setMic(false); $("mic").disabled = true; setStatus("not connected"); };
+
+  if (engine === "gemini") {
+    if (myvad) myvad.pause();          // the turn detector is not used by this engine
+    await startStreaming();
+    listenIfIdle();
+    return;
+  }
+  if (!myvad) {
+    setStatus("loading VAD…", "busy");
+    myvad = await vad.MicVAD.new({
+      model: "v5",
+      redemptionMs: 1400,   // silence that ends a turn; server.py VAD_SILENCE_MS must match
+      baseAssetPath: "https://cdn.jsdelivr.net/npm/@ricky0123/vad-web@0.0.31/dist/",
+      onnxWASMBasePath: "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/",
+      onSpeechStart: () => setStatus("hearing you…", "busy"),
+      onSpeechEnd: (audio) => sendTurn(audio),     // the turn is over: send it
+      onVADMisfire: () => listenIfIdle(),          // too short to be speech (a cough, a click)
+    });
+    listenIfIdle();
+  }
+}
+
+$("join").onclick = () => join().catch((e) => { setStatus("error", "err"); console.error(e); });
+$("mic").onclick = () => setMic(!micOn);
+for (const sel of [$("speak"), $("hear")])
+  sel.onchange = () => { if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ speak: $("speak").value, hear: $("hear").value })); };
+</script>
+</body>
+</html>
