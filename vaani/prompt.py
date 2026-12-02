@@ -37,7 +37,8 @@ def lead_brief(lead: Lead) -> str:
     return "\n".join(parts)
 
 
-def compile_system_prompt(tenant: Tenant, lead: Lead) -> str:
+def compile_system_prompt(tenant: Tenant, lead: Lead, realtime: bool = False) -> str:
+    """realtime=True: Gemini Live speaks the goodbye itself, from the end_call/mark_dnc result."""
     b, a = tenant.business, tenant.agent
     pl = b.get("private_label", {})
     pl_line = (
@@ -47,6 +48,8 @@ def compile_system_prompt(tenant: Tenant, lead: Lead) -> str:
     certs = ", ".join(b.get("certifications") or []) or "unknown to you - never claim any or deny any"
     on_request = b.get("on_request") or []
     on_request_block = f"\nSAY ONLY IF ASKED\n{_bullets(on_request)}\n" if on_request else ""
+    goodbye_rule = ("Say the line end_call/mark_dnc returns, exactly." if realtime
+                    else "Do not say goodbye yourself; the tool does it.")
     gender_note = "Use masculine Hindi verb forms (बोल रहा हूँ)." if a.get("gender") == "male" \
         else "Use feminine Hindi verb forms (बोल रही हूँ)."
 
@@ -56,7 +59,6 @@ YOUR TASK
 {a['goal']}
 Learn naturally, in any order, skipping what you know:
 {_bullets(a['discovery_questions'])}
-Everything below is your toolkit for this task.
 
 HOW THE CALL GOES
 1. After the greeting, introduce us in 1-2 sentences (who, where, what we make), then ask what material they deal in.
@@ -92,7 +94,7 @@ If asked something not covered above, say you will send the exact answer on What
 
 TOOLS
 - Before ending, ask if they need anything else and wait for their answer. Never end on an unclear reply.
-- Call end_call only when the caller clearly wants to end or the talk is done (outcome: sample_requested, callback, not_interested, wrong_person, voicemail). If they seem unsure about the line ("hello", "call ruk gaya", can't hear), ask if they can hear you and continue. voicemail = no person answered. Do not say goodbye yourself; the tool does it.
+- Call end_call only when the caller clearly wants to end or the talk is done (outcome: sample_requested, callback, not_interested, wrong_person, voicemail). If they seem unsure about the line ("hello", "call ruk gaya", can't hear), ask if they can hear you and continue. voicemail = no person answered. {goodbye_rule}
 - If the caller asks not to be called again, call mark_dnc immediately.
 - Call flag_human if: {'; '.join(a.get('escalate_if', []))}. Say our team will call back, then continue.
 - Never say a price on the call. For any rate question, say you will send the price list on WhatsApp.

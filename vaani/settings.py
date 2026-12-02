@@ -46,6 +46,9 @@ class Settings:
     sarvam_api_key: str = field(default_factory=lambda: _env("SARVAM_API_KEY"))
     cartesia_api_key: str = field(default_factory=lambda: _env("CARTESIA_API_KEY"))
     deepgram_api_key: str = field(default_factory=lambda: _env("DEEPGRAM_API_KEY"))
+    # Google AI Studio key (Gemini text models + Gemini Live). Must come from a project
+    # that can see the Live models, or Live connections fail with HTTP 404.
+    gemini_api_key: str = field(default_factory=lambda: _env("GEMINI_API_KEY"))
 
     # --- Telephony (Plivo) -- inert until server.py is plugged back in ---
     plivo_auth_id: str = field(default_factory=lambda: _env("PLIVO_AUTH_ID"))
@@ -81,5 +84,22 @@ settings = Settings()
 # Effective LLM credentials: LLM_API_KEY wins, else fall back to OPENAI_API_KEY.
 LLM_KEY = settings.llm_api_key or settings.openai_api_key
 # Choices the browser test page may pick per call. Anything else is rejected.
-LLM_CHOICES = ("gpt-4o-mini", "gpt-4.1-mini")
+# Model codes verified in Google AI Studio on 2026-11-25 (see STATUS.md).
+PIPELINE_CHOICES = ("cascade", "gemini_live")
+# cascade: Sarvam STT -> LLM -> TTS. Text LLMs, OpenAI or Gemini:
+OPENAI_LLM_CHOICES = ("gpt-4o-mini", "gpt-4.1-mini")
+GEMINI_LLM_CHOICES = ("gemini-4-hydrogen", "gemini-3.5-flash-lite", "gemini-3.8-flash")
+LLM_CHOICES = OPENAI_LLM_CHOICES + GEMINI_LLM_CHOICES
 TTS_CHOICES = ("sarvam", "cartesia")
+# gemini_live: one speech-to-speech model replaces STT + LLM + TTS.
+LIVE_MODEL_CHOICES = (
+    "gemini-3.8-live",
+    "gemini-3.8-live-extended-thinking",
+    "gemini-3.1-flash-live-preview",
+    "gemini-2.5-flash-native-audio-preview-12-2025",
+)
+LIVE_VOICE_CHOICES = ("Charon", "Puck", "Fenrir", "Orus", "Kore")  # first four are male voices
+# Who decides that the caller has finished speaking (gemini_live only):
+#   local : our Silero VAD + Smart Turn (idle check and goodbye grace keep working)
+#   gemini: Gemini's built-in VAD (idle check and goodbye grace are OFF in this mode)
+TURN_CHOICES = ("local", "gemini")

@@ -23,7 +23,15 @@ from vaani.bot import run_call
 from vaani.settings import settings
 from vaani.tenant import CallState, Lead, Tenant
 from fastapi import FastAPI, HTTPException
-from vaani.settings import LLM_CHOICES, TTS_CHOICES, settings
+from vaani.settings import (
+    LIVE_MODEL_CHOICES,
+    LIVE_VOICE_CHOICES,
+    LLM_CHOICES,
+    PIPELINE_CHOICES,
+    TTS_CHOICES,
+    TURN_CHOICES,
+    settings,
+)
 
 # --- File logging (added 2026-11-02) --------------------------------------
 # logs/debug.log    : everything, same as the terminal
@@ -77,14 +85,26 @@ class OfferRequest(BaseModel):
     shop_name: str = ""
     llm_model: str | None = None
     tts_provider: str | None = None
+    pipeline: str = "cascade"
+    live_model: str | None = None
+    live_voice: str | None = None
+    turns: str = "local"
+
+
+def _check(value, choices, name: str) -> None:
+    """Reject anything not on the allowed list (the browser is not trusted)."""
+    if value is not None and value not in choices:
+        raise HTTPException(status_code=400, detail=f"{name} must be one of {choices}")
 
 
 @app.post("/api/offer")
 async def offer(body: OfferRequest):
-    if body.llm_model and body.llm_model not in LLM_CHOICES:
-        raise HTTPException(status_code=400, detail=f"llm_model must be one of {LLM_CHOICES}")
-    if body.tts_provider and body.tts_provider not in TTS_CHOICES:
-        raise HTTPException(status_code=400, detail=f"tts_provider must be one of {TTS_CHOICES}")
+    _check(body.pipeline, PIPELINE_CHOICES, "pipeline")
+    _check(body.llm_model, LLM_CHOICES, "llm_model")
+    _check(body.tts_provider, TTS_CHOICES, "tts_provider")
+    _check(body.live_model, LIVE_MODEL_CHOICES, "live_model")
+    _check(body.live_voice, LIVE_VOICE_CHOICES, "live_voice")
+    _check(body.turns, TURN_CHOICES, "turns")
     from pipecat.transports.smallwebrtc.connection import SmallWebRTCConnection
 
     if body.pc_id and body.pc_id in CONNECTIONS:
@@ -103,7 +123,7 @@ async def offer(body: OfferRequest):
         # that event until the transport has started (it waits for the pipeline
         # to be ready), so waiting for it here would deadlock: no pipeline, no
         # event, silence.
-        task = asyncio.create_task(_run_agent(connection, body.tenant_id, body.shop_name, body.llm_model, body.tts_provider))
+        task = asyncio.create_task(_run_agent(connection, body))
         TASKS.add(task)
         task.add_done_callback(TASKS.discard)
 
@@ -111,15 +131,15 @@ async def offer(body: OfferRequest):
     return answer
 
 
-async def _run_agent(connection, tenant_id: str, shop_name: str, llm_model: str | None, tts_provider: str | None) -> None:
+async def _run_agent(connection, body: OfferRequest) -> None:
     from pipecat.transports.base_transport import TransportParams
     from pipecat.transports.smallwebrtc.transport import SmallWebRTCTransport
 
     from vaani import services
 
-    tenant = Tenant.load(tenant_id)
-    lead = Lead(phone="+910000000000", shop_name=shop_name, source="webrtc_test")
-    state = CallState(tenant_id=tenant_id, lead=lead, direction="webrtc_test")
+    tenant = Tenant.load(body.tenant_id)
+    lead = Lead(phone="+910000000000", shop_name=body.shop_name, source="webrtc_test")
+    state = CallState(tenant_id=body.tenant_id, lead=lead, direction="webrtc_test")
 
     transport = SmallWebRTCTransport(
         connection,
@@ -138,8 +158,12 @@ async def _run_agent(connection, tenant_id: str, shop_name: str, llm_model: str 
         telephony=False,
         has_client_handshake=True,
         handle_sigint=False,  # uvicorn owns Ctrl+C here
-        llm_model=llm_model,
-        tts_provider=tts_provider,
+        llm_model=body.llm_model,
+        tts_provider=body.tts_provider,
+        pipeline=body.pipeline,
+        live_model=body.live_model,
+        live_voice=body.live_voice,
+        turns=body.turns,
     )
 
 
@@ -154,8 +178,18 @@ CLIENT_HTML = """
     <input id="shop" value="सूर्या इलेक्ट्रिकल्स" style="width: 100%; box-sizing: border-box;">
   </p>
   <p>
-    LLM: <select id="llm"><option>gpt-4o-mini</option><option>gpt-4.1-mini</option></select>
-    TTS: <select id="tts"><option>sarvam</option><option>cartesia</option></select>
+    Pipeline: <select id="pipeline">__PIPELINES__</select>
+  </p>
+  <p id="cascadeOpts">
+    LLM: <select id="llm">__LLMS__</select>
+    TTS: <select id="tts">__TTS__</select>
+  </p>
+  <p id="liveOpts" style="display:none">
+    Model: <select id="liveModel">__LIVE_MODELS__</select><br>
+    Voice: <select id="liveVoice">__LIVE_VOICES__</select>
+    Turns: <select id="turns">__TURNS__</select><br>
+    <small>Turns = who decides you have finished speaking. "gemini" turns OFF the
+    silence check and the goodbye grace.</small>
   </p>
   <button id="start">Start call</button>
   <button id="stop" disabled>End call</button>
@@ -164,6 +198,13 @@ CLIENT_HTML = """
 
 <script>
 let pc, pcId;
+const $ = (id) => document.getElementById(id);
+const showOpts = () => {
+  const live = $('pipeline').value === 'gemini_live';
+  $('liveOpts').style.display = live ? '' : 'none';
+  $('cascadeOpts').style.display = live ? 'none' : '';
+};
+$('pipeline').onchange = showOpts;
 const log = (m) => { document.getElementById('log').textContent += m + "\\n"; };
 
 document.getElementById('start').onclick = async () => {
@@ -183,11 +224,16 @@ document.getElementById('start').onclick = async () => {
     body: JSON.stringify({
       sdp: offer.sdp, type: offer.type,
       shop_name: document.getElementById('shop').value,
-      llm_model: document.getElementById('llm').value,
-      tts_provider: document.getElementById('tts').value,
+      pipeline: $('pipeline').value,
+      llm_model: $('llm').value,
+      tts_provider: $('tts').value,
+      live_model: $('liveModel').value,
+      live_voice: $('liveVoice').value,
+      turns: $('turns').value,
     }),
   });
   const answer = await resp.json();
+  if (!resp.ok) { log("error: " + JSON.stringify(answer)); document.getElementById('start').disabled = false; return; }
   pcId = answer.pc_id;
   await pc.setRemoteDescription(answer);
   document.getElementById('stop').disabled = false;
@@ -206,9 +252,25 @@ document.getElementById('stop').onclick = () => {
 """
 
 
+def _options(choices) -> str:
+    return "".join(f"<option>{c}</option>" for c in choices)
+
+
+# The dropdowns are generated from the same lists the server checks against,
+# so the page and the server can never disagree.
+PAGE_HTML = (
+    CLIENT_HTML.replace("__PIPELINES__", _options(PIPELINE_CHOICES))
+    .replace("__LLMS__", _options(LLM_CHOICES))
+    .replace("__TTS__", _options(TTS_CHOICES))
+    .replace("__LIVE_MODELS__", _options(LIVE_MODEL_CHOICES))
+    .replace("__LIVE_VOICES__", _options(LIVE_VOICE_CHOICES))
+    .replace("__TURNS__", _options(TURN_CHOICES))
+)
+
+
 @app.get("/", response_class=HTMLResponse)
 async def index():
-    return CLIENT_HTML
+    return PAGE_HTML
 
 
 if __name__ == "__main__":

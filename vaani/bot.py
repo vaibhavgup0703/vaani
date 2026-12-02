@@ -1,13 +1,21 @@
 """The pipeline: one call = one run. Transport-agnostic -- the same run_call()
 drives run_local.py (mic), run_webrtc.py (browser) and server.py (real phone).
 
-Verified 2026-10-08 against the installed pipecat-ai==1.10.0 source directly
-(see services.py's docstring). Two load-bearing facts from that reading:
+Two pipeline shapes, chosen per call (see settings.PIPELINE_CHOICES):
 
+    cascade:     mic -> VAD/Smart Turn -> Sarvam STT -> LLM -> TTS -> speaker
+    gemini_live: mic -> [VAD/Smart Turn] -> Gemini Live (hears, thinks, speaks) -> speaker
+
+Both share the same prompt, tools, silence check, goodbye grace, transcript and
+post-call summary. What differs is HOW a fixed line is spoken (say() below):
+    cascade     -> TTSSpeakFrame: the exact text goes straight to TTS.
+    gemini_live -> there is no TTS; Gemini is told to say the line. It may
+                   reword it slightly -- that is a known trade-off of this mode.
+
+Verified against the installed pipecat-ai==1.10.0 source:
 - VAD lives on LLMUserAggregatorParams(vad_analyzer=...), not on the transport.
-- The opening line is spoken directly via TTSSpeakFrame, never routed through
-  the LLM -- there's no reason to spend a model call composing a line that's
-  already fixed per tenant+lead. Closings work the same way (tools.py).
+- Gemini Live with turns="gemini" emits no user-turn events, so the silence
+  check and the goodbye grace cannot run in that mode (they need those events).
 """
 from __future__ import annotations
 
@@ -18,9 +26,17 @@ from loguru import logger
 
 from vaani import postcall, services, store
 from vaani.prompt import compile_system_prompt, opening_line
-from vaani.settings import settings
+from vaani.settings import LIVE_MODEL_CHOICES, LIVE_VOICE_CHOICES, settings
 from vaani.tenant import CallState, Lead, Tenant
 from vaani.tools import build_tools
+
+# Marks our own instructions to Gemini so they never show up as "the caller said".
+CONTROL = "[CALL CONTROL - not the customer]"
+
+
+def say_exactly(text: str) -> str:
+    """The instruction Gemini Live gets for a fixed line."""
+    return f"{CONTROL} Say exactly this line, word for word, nothing before or after: {text}"
 
 
 async def run_call(
@@ -33,6 +49,10 @@ async def run_call(
     handle_sigint: bool | None = None,
     llm_model: str | None = None,
     tts_provider: str | None = None,
+    pipeline: str = "cascade",
+    live_model: str | None = None,
+    live_voice: str | None = None,
+    turns: str = "local",
 ) -> CallState:
     """
     has_client_handshake: True for transports that fire on_client_connected
@@ -40,8 +60,10 @@ async def run_call(
         event so it isn't spoken into a connection that isn't open yet.
         False for LocalAudioTransport (run_local.py), which has no such
         event -- the opening line is queued immediately instead.
+    pipeline: "cascade" or "gemini_live".
+    turns (gemini_live only): "local" = our VAD + Smart Turn, "gemini" = Gemini's VAD.
     """
-    from pipecat.frames.frames import EndFrame, TTSSpeakFrame
+    from pipecat.frames.frames import EndFrame, LLMMessagesAppendFrame, LLMRunFrame, TTSSpeakFrame
     from pipecat.pipeline.pipeline import Pipeline
     from pipecat.pipeline.worker import PipelineParams, PipelineWorker
     from pipecat.workers.runner import WorkerRunner
@@ -52,30 +74,48 @@ async def run_call(
     )
 
     lead: Lead = state.lead
-    llm_model = llm_model or settings.llm_model
-    tts_provider = tts_provider or settings.tts_provider
-    stt = services.build_stt(tenant)
-    llm = services.build_llm(llm_model)
-    tts = services.build_tts(tenant, tts_provider)
-    vad = services.build_vad()
-
-    system_prompt = compile_system_prompt(tenant, lead)
+    live = pipeline == "gemini_live"
+    system_prompt = compile_system_prompt(tenant, lead, realtime=live)
     opening_text = opening_line(tenant, lead)
+
+    if live:
+        live_model = live_model or LIVE_MODEL_CHOICES[0]
+        live_voice = live_voice or LIVE_VOICE_CHOICES[0]
+        llm = services.build_gemini_live(live_model, live_voice, turns)
+        stt = tts = None
+        # turns="gemini": no local VAD at all, so this is a clean test of Gemini's VAD.
+        vad = services.build_vad() if turns == "local" else None
+        config = {"pipeline": pipeline, "live_model": live_model, "voice": live_voice, "turns": turns}
+    else:
+        llm_model = llm_model or settings.llm_model
+        tts_provider = tts_provider or settings.tts_provider
+        stt = services.build_stt(tenant)
+        llm = services.build_llm(llm_model)
+        tts = services.build_tts(tenant, tts_provider)
+        vad = services.build_vad()
+        turns = "local"
+        config = {"pipeline": pipeline, "llm_model": llm_model, "tts_provider": tts_provider, "turns": turns}
+    turn_events = turns == "local"   # do we get user-turn events (needed by idle check + grace)?
 
     # Tools need `finish`, which needs `task`, which needs the aggregators,
     # which need the context -- so the context starts tool-less and gets
     # context.set_tools(...) once everything downstream exists.
-    context = LLMContext([{"role": "system", "content": system_prompt}])
+    # Gemini Live speaks the opening as its first response to this seeded instruction.
+    messages = [{"role": "system", "content": system_prompt}]
+    if live:
+        messages.append({"role": "user", "content": say_exactly(opening_text)})
+    context = LLMContext(messages)
     user_agg, assistant_agg = LLMContextAggregatorPair(
         context,
         user_params=LLMUserAggregatorParams(vad_analyzer=vad, user_idle_timeout=5.0),
     )
 
-    pipeline = Pipeline(
-        [transport.input(), stt, user_agg, llm, tts, transport.output(), assistant_agg]
-    )
+    if live:
+        processors = [transport.input(), user_agg, llm, transport.output(), assistant_agg]
+    else:
+        processors = [transport.input(), stt, user_agg, llm, tts, transport.output(), assistant_agg]
     task = PipelineWorker(
-        pipeline,
+        Pipeline(processors),
         params=PipelineParams(
             audio_in_sample_rate=sample_rate,
             audio_out_sample_rate=sample_rate,
@@ -84,13 +124,26 @@ async def run_call(
         ),
     )
 
+    async def say(text: str) -> None:
+        """Speak a fixed line (opening, idle check, closing) in either pipeline."""
+        if live:
+            # Sent straight to Gemini (not through the context), so it never
+            # appears in the transcript as something the caller said.
+            await llm.queue_frame(
+                LLMMessagesAppendFrame(messages=[{"role": "user", "content": say_exactly(text)}])
+            )
+        else:
+            # No add_message: assistant_agg records spoken lines itself.
+            await task.queue_frames([TTSSpeakFrame(text)])
+
     # Ending a call: speak the goodbye, then stay on the line for GRACE_SECONDS.
     # If the caller speaks in that time (or over the goodbye), the ending is
     # cancelled and the conversation continues -- like a person who hears
     # "ek minute, aur ek baat..." before putting the phone down.
     GRACE_SECONDS = 10.0
     _finished = {"done": False}
-    _closing = {"pending": False, "spoken": False, "text": "", "cancellable": False, "timer": None}
+    _closing = {"pending": False, "spoken": False, "text": "", "cancellable": False,
+                "timer": None, "asked_at": 0.0}
 
     async def _hang_up(after: float) -> None:
         await asyncio.sleep(after)
@@ -115,11 +168,18 @@ async def run_call(
 
     @assistant_agg.event_handler("on_assistant_turn_stopped")
     async def on_assistant_done(aggregator, message):
-        # The goodbye itself finished playing (not the LLM turn that called
-        # end_call, and not cut off): start the grace period.
-        if (_closing["pending"] and not message.interrupted
-                and _closing["text"][:20] in (message.content or "")):
-            _start_hangup_timer(GRACE_SECONDS)
+        # The goodbye finished playing (not cut off): start the grace period.
+        if not _closing["pending"] or message.interrupted:
+            return
+        content = message.content or ""
+        if live:
+            # Gemini may reword the goodbye, so we can't match the text. Accept the
+            # first finished reply that starts at least 1 s after the goodbye was asked for.
+            said_goodbye = bool(content.strip()) and time.time() - _closing["asked_at"] > 1.0
+        else:
+            said_goodbye = _closing["text"][:20] in content
+        if said_goodbye:
+            _start_hangup_timer(GRACE_SECONDS if turn_events else 3.0)
 
     async def finish(text: str, ended_by: str, reason: str) -> None:
         if _finished["done"]:
@@ -129,17 +189,20 @@ async def run_call(
         state.end_reason = state.end_reason or reason
         # Only an end_call the agent chose can be undone by the caller speaking;
         # a do-not-call request or the time limit always ends the call.
-        _closing.update(pending=True, text=text, cancellable=(ended_by == "agent_end_call"))
+        _closing.update(pending=True, text=text, asked_at=time.time(),
+                        cancellable=(ended_by == "agent_end_call" and turn_events))
         if text and not _closing["spoken"]:
-            # No add_message: assistant_agg records the spoken closing itself.
             _closing["spoken"] = True
-            await task.queue_frames([TTSSpeakFrame(text)])
+            # Gemini Live: end_call / mark_dnc already handed the line over in the
+            # tool result (see tools.py), so only the timeout closing is sent here.
+            if not live or ended_by == "timeout":
+                await say(text)
             _start_hangup_timer(30.0)  # safety net if the 'goodbye finished' event never fires
         else:
             # Nothing to say, or the goodbye was already said once earlier in the call.
             _start_hangup_timer(GRACE_SECONDS if text else 0.0)
 
-    context.set_tools(build_tools(tenant, state, finish=finish))
+    context.set_tools(build_tools(tenant, state, finish=finish, realtime=live))
 
     async def watchdog():
         max_s = tenant.agent.get("max_call_seconds", 300)
@@ -150,12 +213,16 @@ async def run_call(
     watchdog_task = asyncio.create_task(watchdog())
 
     async def speak_opening():
-        # No add_message here: assistant_agg records spoken lines itself
-        # (adding it by hand produced the opening twice in saved transcripts).
-        await task.queue_frames([TTSSpeakFrame(opening_text)])
+        if live:
+            # Sends the context (prompt + tools + the opening instruction) to Gemini,
+            # which answers it by speaking the opening line.
+            await task.queue_frames([LLMRunFrame()])
+        else:
+            await say(opening_text)
 
     # Silence: if the caller says nothing for 5 s after the agent stops speaking,
     # check the line -- at most once per phrase in a row, reset when they speak.
+    # Needs user-turn events, so it is OFF with turns="gemini".
     idle_lines = tenant.phrases.get("idle_check") or ["हेलो सर, क्या आप सुन पा रहे हैं?"]
     _idle = {"count": 0}
 
@@ -166,7 +233,7 @@ async def run_call(
         line = idle_lines[_idle["count"]]
         _idle["count"] += 1
         state.log("idle_check", n=_idle["count"])
-        await task.queue_frames([TTSSpeakFrame(line)])
+        await say(line)
 
     @user_agg.event_handler("on_user_turn_started")
     async def on_user_started(aggregator, strategy):
@@ -192,7 +259,9 @@ async def run_call(
             await task.cancel()
 
     state.started_at = state.started_at or time.time()
-    state.log("config", llm_model=llm_model, tts_provider=tts_provider)
+    state.log("config", **config)
+    if live and not turn_events:
+        logger.warning("turns=gemini: silence check and goodbye grace are OFF for this call")
     try:
         if not has_client_handshake:
             await speak_opening()
@@ -227,6 +296,8 @@ def _transcript(context) -> list[dict]:
             continue
         content = m.get("content")
         if isinstance(content, str):
+            if content.startswith(CONTROL):
+                continue  # our own instruction to Gemini, not something the caller said
             if out and out[-1] == {"role": role, "content": content}:
                 continue  # same line recorded twice back to back
             out.append({"role": role, "content": content})

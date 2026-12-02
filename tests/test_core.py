@@ -38,6 +38,14 @@ class TenantAndPrompt(unittest.TestCase):
         p = compile_system_prompt(self.tenant, self.lead)
         self.assertLess(len(p), 5000, f"prompt is {len(p)} chars")
 
+    def test_live_prompt_tells_gemini_to_say_the_goodbye(self):
+        cascade = compile_system_prompt(self.tenant, self.lead)
+        live = compile_system_prompt(self.tenant, self.lead, realtime=True)
+        self.assertIn("Do not say goodbye yourself", cascade)
+        self.assertNotIn("Do not say goodbye yourself", live)
+        self.assertIn("Say the line end_call/mark_dnc returns, exactly.", live)
+        self.assertLess(len(live), 5000, f"live prompt is {len(live)} chars")
+
     def test_missing_tenant(self):
         with self.assertRaises(TenantConfigError):
             Tenant.load("does_not_exist")
@@ -126,6 +134,41 @@ class RelevantEvents(unittest.TestCase):
     def test_unknown_kind_is_dropped(self):
         events = [{"kind": "something_new"}, {"x": 1}]
         self.assertEqual(relevant_events(events), [])
+
+
+class PipelineChoices(unittest.TestCase):
+    def test_choice_lists_are_consistent(self):
+        from vaani.settings import (GEMINI_LLM_CHOICES, LIVE_MODEL_CHOICES, LLM_CHOICES,
+                                    OPENAI_LLM_CHOICES, PIPELINE_CHOICES, TURN_CHOICES)
+        self.assertEqual(set(LLM_CHOICES), set(OPENAI_LLM_CHOICES) | set(GEMINI_LLM_CHOICES))
+        self.assertTrue(all(m.startswith("gemini-") for m in GEMINI_LLM_CHOICES))  # build_llm routes on this
+        self.assertFalse(any(m.startswith("gemini-") for m in OPENAI_LLM_CHOICES))
+        self.assertTrue(all("live" in m or "native-audio" in m for m in LIVE_MODEL_CHOICES))
+        self.assertEqual(PIPELINE_CHOICES, ("cascade", "gemini_live"))
+        self.assertEqual(TURN_CHOICES, ("local", "gemini"))
+
+    def test_control_instructions_never_reach_the_transcript(self):
+        from vaani.bot import _transcript, say_exactly
+
+        class FakeContext:
+            def get_messages(self):
+                return [
+                    {"role": "system", "content": "prompt"},
+                    {"role": "user", "content": say_exactly("नमस्ते सर")},
+                    {"role": "assistant", "content": "नमस्ते सर"},
+                    {"role": "user", "content": "हाँ जी"},
+                ]
+
+        self.assertEqual(_transcript(FakeContext()), [
+            {"role": "assistant", "content": "नमस्ते सर"},
+            {"role": "user", "content": "हाँ जी"},
+        ])
+
+    def test_say_exactly_keeps_the_line(self):
+        from vaani.bot import CONTROL, say_exactly
+        line = say_exactly("जी धन्यवाद सर, आपका दिन शुभ रहे।")
+        self.assertTrue(line.startswith(CONTROL))
+        self.assertIn("जी धन्यवाद सर, आपका दिन शुभ रहे।", line)
 
 
 if __name__ == "__main__":

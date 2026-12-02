@@ -89,7 +89,30 @@ def build_tts(tenant: Tenant, provider: str | None = None):
     raise ProviderError(f"unknown TTS_PROVIDER: {provider!r}")
 
 
+def _gemini_key() -> str:
+    if not settings.gemini_api_key:
+        raise ProviderError("GEMINI_API_KEY is not set in .env")
+    return settings.gemini_api_key
+
+
 def build_llm(model: str | None = None):
+    """Text LLM for the cascade. 'gemini-*' models go to Google, everything else to OpenAI."""
+    model = model or settings.llm_model
+    if model.startswith("gemini-"):
+        from pipecat.services.google.llm import GoogleLLMService
+
+        return GoogleLLMService(
+            api_key=_gemini_key(),
+            settings=GoogleLLMService.Settings(
+                model=model,
+                temperature=0.4,
+                # Room for short spoken replies plus a little thinking.
+                max_tokens=400,
+                # Thinking adds delay before the first word; keep it low for voice.
+                thinking=GoogleLLMService.ThinkingConfig(thinking_level="low"),
+            ),
+        )
+
     from pipecat.services.openai.llm import OpenAILLMService
 
     from vaani.settings import LLM_KEY
@@ -99,9 +122,39 @@ def build_llm(model: str | None = None):
         api_key=LLM_KEY,
         **kwargs,
         settings=OpenAILLMService.Settings(
-            model=model or settings.llm_model,
+            model=model,
             temperature=0.4,
             max_completion_tokens=120,
+        ),
+    )
+
+
+def build_gemini_live(model: str, voice: str, turns: str):
+    """Gemini Live: one speech-to-speech model replaces STT + LLM + TTS.
+
+    turns="local":  server-side VAD disabled -- our Silero VAD + Smart Turn decide
+                    when the caller has finished and tell Gemini (activity_start/end).
+    turns="gemini": Gemini's own VAD decides; Pipecat then gets no user-turn events.
+    """
+    from pipecat.services.google.gemini_live.llm import (
+        ContextWindowCompressionParams,
+        GeminiLiveLLMService,
+        GeminiVADParams,
+    )
+    from pipecat.transcriptions.language import Language
+
+    return GeminiLiveLLMService(
+        api_key=_gemini_key(),
+        # google-genai defaults to API "v1", which has no Live endpoint (HTTP 404).
+        http_options={"api_version": "v1beta"},
+        settings=GeminiLiveLLMService.Settings(
+            model=f"models/{model}",
+            voice=voice,
+            language=Language.HI_IN,
+            temperature=0.4,
+            vad=GeminiVADParams(disabled=True) if turns == "local" else None,
+            # Without compression an audio session ends at 15 minutes.
+            context_window_compression=ContextWindowCompressionParams(enabled=True),
         ),
     )
 

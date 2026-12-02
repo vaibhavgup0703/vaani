@@ -27,15 +27,24 @@ from vaani.settings import ROOT
 FinishFn = Callable[[str, str, str], Awaitable[None]]  # (text, ended_by, reason) -> None
 
 
-def build_tools(tenant: Tenant, state: CallState, finish: FinishFn) -> list:
+def build_tools(tenant: Tenant, state: CallState, finish: FinishFn, realtime: bool = False) -> list:
     """Returns a list of FunctionSchema objects, ready to pass straight into
-    LLMContext(..., tools=build_tools(...))."""
+    LLMContext(..., tools=build_tools(...)).
+
+    realtime=True (Gemini Live): the model speaks for itself and there is no TTS
+    to send a fixed line to, so end_call / mark_dnc return the closing line in
+    the tool result and the model says it. run_llm must stay on: with
+    run_llm=False the result never reaches Gemini and the call freezes.
+    """
     from pipecat.adapters.schemas.function_schema import FunctionSchema
     from pipecat.frames.frames import FunctionCallResultProperties
     from pipecat.services.llm_service import FunctionCallParams
 
     # After end_call / mark_dnc the goodbye is spoken by code; don't let the LLM add another.
-    no_reply = FunctionCallResultProperties(run_llm=False)
+    no_reply = None if realtime else FunctionCallResultProperties(run_llm=False)
+
+    def closing_result(text: str) -> dict:
+        return {"ok": True, "say_exactly_then_stop": text} if realtime else {"ok": True}
 
     phrases = tenant.phrases
 
@@ -78,15 +87,15 @@ def build_tools(tenant: Tenant, state: CallState, finish: FinishFn) -> list:
         state.log("end_call", outcome=outcome)
         state.ended_by = "agent_end_call"
         state.end_reason = outcome
-        await params.result_callback({"ok": True}, properties=no_reply)
         text = phrases["closing_success"] if outcome == "sample_requested" else phrases["closing_generic"]
+        await params.result_callback(closing_result(text), properties=no_reply)
         await finish(text, "agent_end_call", outcome)
 
     async def mark_dnc(params: FunctionCallParams) -> None:
         state.dnc_requested = True
         state.log("mark_dnc")
         add_to_dnc(state.lead.phone)
-        await params.result_callback({"ok": True}, properties=no_reply)
+        await params.result_callback(closing_result(phrases["closing_dnc"]), properties=no_reply)
         await finish(phrases["closing_dnc"], "dnc", "caller_requested_dnc")
 
     async def flag_human(params: FunctionCallParams) -> None:
