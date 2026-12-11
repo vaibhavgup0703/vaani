@@ -13,3 +13,4 @@ loguru
 # Uncomment if you A/B test against these:
 # pipecat-ai[deepgram]
 tzdata                # timezone data for zoneinfo on Windows
+psycopg[binary]>=3.2   # Postgres driver for vaani/db.py

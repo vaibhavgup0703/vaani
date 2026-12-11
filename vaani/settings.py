@@ -49,6 +49,8 @@ class Settings:
     # Google AI Studio key (Gemini text models + Gemini Live). Must come from a project
     # that can see the Live models, or Live connections fail with HTTP 404.
     gemini_api_key: str = field(default_factory=lambda: _env("GEMINI_API_KEY"))
+    # Postgres (vaani/db.py). Empty = database OFF, calls saved as JSON only.
+    database_url: str = field(default_factory=lambda: _env("DATABASE_URL"))
 
     # --- Telephony (Plivo) -- inert until server.py is plugged back in ---
     plivo_auth_id: str = field(default_factory=lambda: _env("PLIVO_AUTH_ID"))

@@ -1,6 +1,6 @@
 # Vaani: project status and handoff
 
-_Last updated: 2026-12-02. Keep this file current; it is the handoff for any assistant (Claude, Claude Code)._
+_Last updated: 2026-12-11. Keep this file current; it is the handoff for any assistant (Claude, Claude Code)._
 
 ## Goal
 Outbound sales calling for **Demo Wires** (wire & cable maker, Samplepur MP) and later other tenants.
@@ -38,6 +38,14 @@ Two products on one platform:
 - Customer: `https://<LAN-IP>:7860/` (phone on the same Wi-Fi) or `https://localhost:7860/`. Pipeline `gemini_live`, Turns `local`, Room `demo`, My language.
 - Salesman: same address + `/sales`, same room, My language → live captions.
 - Each device warns once about the self-signed certificate (`certs/`, git-ignored). Restart the server after every code change.
+
+## Database (Postgres, started 2026-12-07)
+- Docker container `vaani-db` (`postgres:17`, user/db `vaani`, port 5432, volume `vaani-pgdata`); browsed with DBeaver Community. After a PC restart, start Docker Desktop and the container first (DBeaver shows a red X otherwise).
+- **Slice 1 created** with `db/migrations/001_init.sql`: `tenants` → `customers` (shop + one point of contact for now) → `calls` (config/transcript/extraction/events as jsonb), index `calls_by_customer (customer_id, started_at DESC)`. `db/schema.sql` is the older full target design (reference only, never run).
+- Migrations are numbered and append-only: never edit `001`; changes go in `002_*.sql`, ... Run by hand in DBeaver for now. Practice tables were dropped; test rows (Demo Wires, 2 customers, 2 calls) exist only in the local DB.
+- **`vaani/db.py` written (11 Dec), not yet wired into calls:** the only file with SQL. `save_call(tenant, state)` (one transaction: upsert tenant → upsert customer by `(tenant_id, phone_e164)` → insert call, idempotent on call id), `last_call_summary(tenant_id, phone)`, `check()` (`python -m vaani.db`). Blocking psycopg 3 on a worker thread (`asyncio.to_thread`) because psycopg's async mode cannot use Windows' ProactorEventLoop. Database optional (`DATABASE_URL` empty = off) and never raises into a call. `settings.database_url`; `.env.example` has the local URL; `requirements.txt` has `psycopg[binary]>=3.2`. Tests: `tests/test_db.py` (4 without DB; 2 against the real DB using a throwaway tenant, cleaned up).
+- **DB plan:** C) call `db.save_call` at the end of `run_call` next to the JSON save; D) before a call, `last_call_summary` → one short line in the prompt's LEAD block (prompt budget ~5,220/5,500); E) `/calls` dashboard page. Later: `contacts` (many people per shop, migration 002), recordings (files + path column), connection pool if needed.
+- Note: browser test calls all use phone `+910000000000`, so every test call lands on ONE customer row until the test page lets you enter a phone number.
 
 ## Measured results
 | | Delay | Cost / call-minute | Notes |
