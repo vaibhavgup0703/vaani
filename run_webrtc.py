@@ -24,6 +24,7 @@ from pydantic import BaseModel
 
 from vaani.bot import run_call
 from vaani.captions import hub
+from vaani.compliance import normalize_in
 from vaani.tenant import CallState, Lead, Tenant
 from vaani.settings import (
     DEFAULT_LANGUAGE,
@@ -97,6 +98,7 @@ class OfferRequest(BaseModel):
     language: str = DEFAULT_LANGUAGE   # the customer's "My language": what the agent speaks
     room: str = "demo"                 # the salesman's caption page joins the same room
     gender: str | None = "male"        # the customer's, for caption grammar: male | female | None
+    phone: str = ""                    # the customer's mobile number: one number = one customer in the database
 
 
 ROOM_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
@@ -124,6 +126,11 @@ async def offer(body: OfferRequest):
     _check(body.language, LANGUAGE_CHOICES, "language")
     _check(body.gender or None, ("male", "female"), "gender")
     _check_room(body.room)
+    try:
+        body.phone = normalize_in(body.phone)   # E.164 (+91...), the key for this customer's calls
+    except ValueError:
+        # Generic message: the number is not echoed back.
+        raise HTTPException(status_code=400, detail="phone: a 10-digit Indian mobile number, e.g. 98765 43210")
     if body.pipeline == "cascade" and body.language != DEFAULT_LANGUAGE:
         raise HTTPException(status_code=400, detail="the cascade pipeline speaks Hindi only; use gemini_live")
     from pipecat.transports.smallwebrtc.connection import SmallWebRTCConnection
@@ -159,7 +166,7 @@ async def _run_agent(connection, body: OfferRequest) -> None:
     from vaani import services
 
     tenant = Tenant.load(body.tenant_id)
-    lead = Lead(phone="+910000000000", shop_name=body.shop_name, source="webrtc_test",
+    lead = Lead(phone=body.phone, shop_name=body.shop_name, source="webrtc_test",
                 language=body.language, gender=body.gender or None)
     state = CallState(tenant_id=body.tenant_id, lead=lead, direction="webrtc_test")
 
@@ -216,6 +223,10 @@ CLIENT_HTML = """
   <p>
     Shop name (what the agent should call you):
     <input id="shop" value="सूर्या इलेक्ट्रिकल्स" style="width: 100%; box-sizing: border-box;">
+  </p>
+  <p>
+    Phone: <input id="phone" type="tel" placeholder="98765 43210" size="14" required>
+    <small>(the same number = the same customer in the database)</small>
   </p>
   <p>
     I am: <select id="gender"><option value="male">Male</option><option value="female">Female</option>
@@ -293,6 +304,7 @@ document.getElementById('start').onclick = async () => {
       language: $('pipeline').value === 'gemini_live' ? $('language').value : 'hi-IN',
       room: $('room').value,
       gender: $('gender').value,
+      phone: $('phone').value,   // sent in the body, never in the URL
     }),
   });
   const answer = await resp.json();

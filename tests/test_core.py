@@ -376,6 +376,29 @@ class FixedLinesInCallerLanguage(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((ph, opening), (self.PHRASES, "नमस्ते"))
 
 
+class TestPagePhone(unittest.TestCase):
+    """The customer's phone is validated by the server before any call starts."""
+
+    def setUp(self):
+        from fastapi.testclient import TestClient
+
+        import run_webrtc
+        self.client = TestClient(run_webrtc.app)
+
+    def offer(self, **extra):
+        return self.client.post("/api/offer", json={"sdp": "x", "type": "offer", "pipeline": "gemini_live", **extra})
+
+    def test_missing_phone_is_rejected(self):
+        r = self.offer()
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("phone", r.json()["detail"])
+
+    def test_invalid_phone_is_rejected_without_echoing_it(self):
+        r = self.offer(phone="12345")
+        self.assertEqual(r.status_code, 400)
+        self.assertNotIn("12345", r.json()["detail"])
+
+
 class EvalChecks(unittest.TestCase):
     """The scripted-call checks themselves (evals/run_evals.py), on hand-made turns."""
 
