@@ -25,7 +25,7 @@ import time
 from loguru import logger
 
 from vaani import phrases as fixed_lines
-from vaani import postcall, services, store
+from vaani import db, postcall, services, store
 from vaani.prompt import compile_system_prompt, opening_line
 from vaani.settings import LANGUAGES, LIVE_MODEL_CHOICES, LIVE_VOICE_CHOICES, settings
 from vaani.tenant import CallState, Lead, Tenant
@@ -338,6 +338,10 @@ async def run_call(
         except Exception as e:  # postcall must never break call teardown
             logger.warning(f"postcall extraction failed: {e}")
             state.extraction = None
+        # Postgres first (if DATABASE_URL is set), then the JSON file, which is the fallback copy
+        # and records whether the database save worked. db.save_call never raises.
+        if db.enabled():
+            state.log("db_saved", ok=await db.save_call(tenant, state))
         store.save_call(state)
 
     return state
