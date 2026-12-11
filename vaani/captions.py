@@ -57,10 +57,14 @@ class SentenceJoiner:
         return rest
 
 
+def sarvam_gender(gender: str | None) -> str | None:
+    """Our "male"/"female" -> Sarvam's "Male"/"Female" (Hindi grammar changes with it)."""
+    return {"male": "Male", "female": "Female"}.get((gender or "").lower())
+
+
 class CaptionHub:
-    def __init__(self, translate: Translate = _sarvam_translate, agent_gender: str | None = "Male"):
+    def __init__(self, translate: Translate = _sarvam_translate):
         self._translate = translate
-        self._agent_gender = agent_gender            # Hindi grammar changes with the speaker's gender
         self._rooms: dict[str, dict[object, str]] = {}   # room -> {viewer websocket: language}
         self._locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
 
@@ -77,18 +81,21 @@ class CaptionHub:
     def viewers(self, room: str) -> int:
         return len(self._rooms.get(room, {}))
 
-    async def publish(self, room: str, speaker: str, text: str, source_lang: str) -> None:
+    async def publish(self, room: str, speaker: str, text: str, source_lang: str,
+                      gender: str | None = None) -> dict:
         """Send one finished sentence to every viewer of the room, in their language.
-        speaker: "customer" or "agent"."""
+        speaker: "customer" or "agent". gender: the speaker's, "Male"/"Female"/None.
+        Returns what was shown, per language: {"hi-IN": {"text": ..., "ms": ...}} ({} if
+        nobody is watching), so the call record can keep it."""
         text = text.strip()
+        shown_by_language: dict = {}
         if not text or not self._rooms.get(room):
-            return
+            return shown_by_language
         # One sentence at a time per room, so captions arrive in the order they were spoken.
         async with self._locks[room]:
             by_language: dict[str, list] = defaultdict(list)
             for viewer, language in list(self._rooms.get(room, {}).items()):
                 by_language[language].append(viewer)
-            gender = self._agent_gender if speaker == "agent" else None   # the customer's is unknown
             for language, viewers in by_language.items():
                 started = time.time()
                 if language == source_lang:
@@ -100,6 +107,7 @@ class CaptionHub:
                         logger.warning(f"caption translation {source_lang}->{language} failed: {e}")
                         shown = text
                 ms = int((time.time() - started) * 1000)
+                shown_by_language[language] = {"text": shown, "ms": ms}
                 message = {"type": "caption", "speaker": speaker, "text": shown,
                            "original": text, "source_lang": source_lang, "translate_ms": ms}
                 for viewer in viewers:
@@ -108,6 +116,7 @@ class CaptionHub:
                     except Exception:  # closed tab, dropped Wi-Fi: forget this viewer only
                         self.leave(room, viewer)
                 logger.info(f"caption [{room}] {speaker} {source_lang}->{language}: translate {ms} ms")
+        return shown_by_language
 
 
 hub = CaptionHub()   # one per server process; bot.py publishes, run_webrtc.py adds viewers

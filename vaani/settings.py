@@ -94,6 +94,7 @@ TTS_CHOICES = ("sarvam", "cartesia")
 # gemini_live: one speech-to-speech model replaces STT + LLM + TTS.
 LIVE_MODEL_CHOICES = (
     "gemini-3.8-live",
+    "gemini-4-live",            # launched Dec 2026; first test: faster, pitches sooner
     "gemini-3.8-live-extended-thinking",
     "gemini-3.1-flash-live-preview",
     "gemini-2.5-flash-native-audio-preview-12-2025",

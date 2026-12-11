@@ -96,6 +96,7 @@ class OfferRequest(BaseModel):
     turns: str = "local"
     language: str = DEFAULT_LANGUAGE   # the customer's "My language": what the agent speaks
     room: str = "demo"                 # the salesman's caption page joins the same room
+    gender: str | None = "male"        # the customer's, for caption grammar: male | female | None
 
 
 ROOM_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
@@ -121,6 +122,7 @@ async def offer(body: OfferRequest):
     _check(body.live_voice, LIVE_VOICE_CHOICES, "live_voice")
     _check(body.turns, TURN_CHOICES, "turns")
     _check(body.language, LANGUAGE_CHOICES, "language")
+    _check(body.gender or None, ("male", "female"), "gender")
     _check_room(body.room)
     if body.pipeline == "cascade" and body.language != DEFAULT_LANGUAGE:
         raise HTTPException(status_code=400, detail="the cascade pipeline speaks Hindi only; use gemini_live")
@@ -158,7 +160,7 @@ async def _run_agent(connection, body: OfferRequest) -> None:
 
     tenant = Tenant.load(body.tenant_id)
     lead = Lead(phone="+910000000000", shop_name=body.shop_name, source="webrtc_test",
-                language=body.language)
+                language=body.language, gender=body.gender or None)
     state = CallState(tenant_id=body.tenant_id, lead=lead, direction="webrtc_test")
 
     transport = SmallWebRTCTransport(
@@ -214,6 +216,11 @@ CLIENT_HTML = """
   <p>
     Shop name (what the agent should call you):
     <input id="shop" value="सूर्या इलेक्ट्रिकल्स" style="width: 100%; box-sizing: border-box;">
+  </p>
+  <p>
+    I am: <select id="gender"><option value="male">Male</option><option value="female">Female</option>
+    <option value="">Not set</option></select>
+    <small>(grammar of your captions on the salesman's page)</small>
   </p>
   <p>
     Room: <input id="room" value="demo" size="10">
@@ -285,6 +292,7 @@ document.getElementById('start').onclick = async () => {
       // The cascade speaks Hindi only; the language choice applies to gemini_live.
       language: $('pipeline').value === 'gemini_live' ? $('language').value : 'hi-IN',
       room: $('room').value,
+      gender: $('gender').value,
     }),
   });
   const answer = await resp.json();

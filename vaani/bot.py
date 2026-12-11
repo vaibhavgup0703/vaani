@@ -24,6 +24,7 @@ import time
 
 from loguru import logger
 
+from vaani import phrases as fixed_lines
 from vaani import postcall, services, store
 from vaani.prompt import compile_system_prompt, opening_line
 from vaani.settings import LANGUAGES, LIVE_MODEL_CHOICES, LIVE_VOICE_CHOICES, settings
@@ -87,6 +88,16 @@ async def run_call(
         raise ValueError(f"the cascade pipeline speaks Hindi only, not {language}")
     system_prompt = compile_system_prompt(tenant, lead, realtime=live)
     opening_text = opening_line(tenant, lead)
+    # Non-Hindi caller (Gemini Live): translate the tenant's Hindi fixed lines once, so
+    # they can be said word for word. exact=False: Hindi, or translation failed.
+    phrases, opening_text, exact = await fixed_lines.localize(
+        tenant.tenant_id, tenant.phrases, opening_text, language,
+        gender="Male" if tenant.agent.get("gender") == "male" else "Female")
+
+    def instruction(text: str) -> str:
+        """The Gemini instruction for a fixed line: word for word if it is already in the
+        caller's language, else "say this in <language>"."""
+        return say_exactly(text) if exact else say_exactly(text, language)
 
     if live:
         live_model = live_model or LIVE_MODEL_CHOICES[0]
@@ -96,7 +107,7 @@ async def run_call(
         # turns="gemini": no local VAD at all, so this is a clean test of Gemini's VAD.
         vad = services.build_vad() if turns == "local" else None
         config = {"pipeline": pipeline, "live_model": live_model, "voice": live_voice, "turns": turns,
-                  "language": language}
+                  "language": language, "fixed_lines_translated": exact}
     else:
         llm_model = llm_model or settings.llm_model
         tts_provider = tts_provider or settings.tts_provider
@@ -114,7 +125,7 @@ async def run_call(
     # Gemini Live speaks the opening as its first response to this seeded instruction.
     messages = [{"role": "system", "content": system_prompt}]
     if live:
-        messages.append({"role": "user", "content": say_exactly(opening_text, language)})
+        messages.append({"role": "user", "content": instruction(opening_text)})
     context = LLMContext(messages)
     user_agg, assistant_agg = LLMContextAggregatorPair(
         context,
@@ -125,7 +136,8 @@ async def run_call(
         processors = [transport.input(), user_agg, llm, transport.output(), assistant_agg]
     else:
         processors = [transport.input(), stt, user_agg, llm, tts, transport.output(), assistant_agg]
-    observers = [_caption_feed(room, language, customer_from=(stt, llm), agent_from=(tts, llm))] if room else []
+    observers = [_caption_feed(room, language, state, customer_from=(stt, llm), agent_from=(tts, llm),
+                               agent_gender=tenant.agent.get("gender"))] if room else []
     task = PipelineWorker(
         Pipeline(processors),
         observers=observers,
@@ -143,7 +155,7 @@ async def run_call(
             # Sent straight to Gemini (not through the context), so it never
             # appears in the transcript as something the caller said.
             await llm.queue_frame(
-                LLMMessagesAppendFrame(messages=[{"role": "user", "content": say_exactly(text, language)}])
+                LLMMessagesAppendFrame(messages=[{"role": "user", "content": instruction(text)}])
             )
         else:
             # No add_message: assistant_agg records spoken lines itself.
@@ -196,6 +208,7 @@ async def run_call(
         state.ended_by = state.ended_by or ended_by
         state.end_reason = state.end_reason or reason
         _closing.update(pending=True, text=text, goodbye_started=False)
+        _cancel_no_reply()
         if text and not _closing["spoken"]:
             _closing["spoken"] = True
             # Gemini Live: end_call / mark_dnc already handed the line over in the
@@ -207,13 +220,13 @@ async def run_call(
             # Nothing to say, or the goodbye was already said once earlier in the call.
             _start_hangup_timer(0.0)
 
-    context.set_tools(build_tools(tenant, state, finish=finish, realtime=live))
+    context.set_tools(build_tools(tenant, state, finish=finish, realtime=live, phrases=phrases))
 
     async def watchdog():
         max_s = tenant.agent.get("max_call_seconds", 300)
         await asyncio.sleep(max_s)
         state.log("watchdog_timeout", after_seconds=max_s)
-        await finish(tenant.phrases.get("closing_timeout", ""), "timeout", "max_call_seconds")
+        await finish(phrases.get("closing_timeout", ""), "timeout", "max_call_seconds")
 
     watchdog_task = asyncio.create_task(watchdog())
 
@@ -229,7 +242,7 @@ async def run_call(
     # check the line -- at most once per phrase in a row, reset when they speak.
     # Mid-call only: never once the goodbye has started. OFF with turns="gemini", which
     # has no user-turn events (there "idle" fired while the caller was talking).
-    idle_lines = tenant.phrases.get("idle_check") or ["हेलो सर, क्या आप सुन पा रहे हैं?"]
+    idle_lines = phrases.get("idle_check") or ["हेलो सर, क्या आप सुन पा रहे हैं?"]
     _idle = {"count": 0}
 
     @user_agg.event_handler("on_user_turn_idle")
@@ -244,6 +257,45 @@ async def run_call(
     @user_agg.event_handler("on_user_turn_started")
     async def on_user_started(aggregator, strategy):
         _idle["count"] = 0
+        _cancel_no_reply()
+
+    # No reply: if the agent has not started answering NO_REPLY_SECS after the caller
+    # finished, nudge Gemini once. (11:55 call, 2 Dec: Gemini heard every word but never
+    # replied, and each "hello" cancelled the pending reply.) If the session itself is
+    # stuck the nudge will not be answered either -- the "no_reply_nudge" event in the
+    # call record then tells us which case it was. Gemini Live + turns=local only.
+    NO_REPLY_SECS = 5.0
+    _no_reply = {"timer": None}
+
+    def _cancel_no_reply() -> None:
+        if _no_reply["timer"]:
+            _no_reply["timer"].cancel()
+            _no_reply["timer"] = None
+
+    async def _nudge_after_silence() -> None:
+        await asyncio.sleep(NO_REPLY_SECS)
+        _no_reply["timer"] = None
+        if _finished["done"] or _closing["pending"]:
+            return
+        state.log("no_reply_nudge", after_seconds=NO_REPLY_SECS)
+        logger.warning(f"no reply {NO_REPLY_SECS:.0f} s after the caller finished: nudging Gemini")
+        await llm.queue_frame(LLMMessagesAppendFrame(messages=[{"role": "user", "content":
+            f"{CONTROL} The customer is waiting for your answer. Reply to their last message now, briefly."}]))
+
+    if live and turn_events:
+
+        @user_agg.event_handler("on_user_turn_stopped")
+        async def on_user_stopped(aggregator, strategy, message):
+            _cancel_no_reply()
+            _no_reply["timer"] = asyncio.create_task(_nudge_after_silence())
+
+        @assistant_agg.event_handler("on_assistant_turn_started")
+        async def on_reply_started(aggregator):
+            _cancel_no_reply()
+
+        @llm.event_handler("on_function_calls_started")
+        async def on_tool_started(service, function_calls):
+            _cancel_no_reply()   # a tool (e.g. a 3 s knowledge lookup) is not "no reply"
 
     if has_client_handshake:
 
@@ -278,6 +330,7 @@ async def run_call(
         await runner.run()
     finally:
         watchdog_task.cancel()
+        _cancel_no_reply()
         state.ended_at = time.time()
         state.transcript = _transcript(context)
         try:
@@ -290,7 +343,8 @@ async def run_call(
     return state
 
 
-def _caption_feed(room: str, language: str, customer_from: tuple, agent_from: tuple):
+def _caption_feed(room: str, language: str, state: CallState, customer_from: tuple, agent_from: tuple,
+                  agent_gender: str | None = None):
     """An observer (it watches frames, it never changes them) that publishes each finished
     sentence to the caption hub.
 
@@ -299,7 +353,8 @@ def _caption_feed(room: str, language: str, customer_from: tuple, agent_from: tu
     agent_from: processors that produce the agent's spoken words (cascade: TTS; Gemini
         Live: the LLM, in small TTSTextFrame fragments that SentenceJoiner reassembles).
     Checking the frame's source matters: an observer sees a frame at every hop, and we
-    want each sentence once.
+    want each sentence once. Every caption is also saved in the call record ("caption"
+    events: speaker, original text, what each viewer language was shown, translate ms).
     """
     from pipecat.frames.frames import (
         LLMFullResponseEndFrame,
@@ -309,7 +364,9 @@ def _caption_feed(room: str, language: str, customer_from: tuple, agent_from: tu
     )
     from pipecat.observers.base_observer import BaseObserver
 
-    from vaani.captions import SentenceJoiner, hub
+    from vaani.captions import SentenceJoiner, hub, sarvam_gender
+
+    genders = {"agent": sarvam_gender(agent_gender), "customer": sarvam_gender(state.lead.gender)}
 
     def made_by(source, processors) -> bool:
         return any(source is p for p in processors if p is not None)
@@ -320,9 +377,13 @@ def _caption_feed(room: str, language: str, customer_from: tuple, agent_from: tu
             self._agent = SentenceJoiner()
             self._tasks: set = set()   # keep references so pending publishes are not garbage-collected
 
+        async def _publish_and_save(self, speaker: str, text: str) -> None:
+            shown = await hub.publish(room, speaker, text, language, gender=genders[speaker])
+            state.log("caption", speaker=speaker, text=text.strip(), shown=shown)
+
         def _publish(self, speaker: str, text: str) -> None:
             # Translation takes ~1 s: never make the call wait for a caption.
-            t = asyncio.create_task(hub.publish(room, speaker, text, language))
+            t = asyncio.create_task(self._publish_and_save(speaker, text))
             self._tasks.add(t)
             t.add_done_callback(self._tasks.discard)
 

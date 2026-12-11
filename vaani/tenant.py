@@ -60,6 +60,7 @@ class Lead:
     source: str = "manual"          # csv | meta_lead_ad | google_lead_form | manual | webrtc_test
     form_answers: dict = field(default_factory=dict)
     language: str = "hi-IN"         # the language the agent speaks to this person (settings.LANGUAGES)
+    gender: str | None = None       # "male" | "female" | None: grammar of this person's captions
 
 
 @dataclass

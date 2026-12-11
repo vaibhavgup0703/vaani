@@ -27,7 +27,8 @@ from vaani.settings import ROOT
 FinishFn = Callable[[str, str, str], Awaitable[None]]  # (text, ended_by, reason) -> None
 
 
-def build_tools(tenant: Tenant, state: CallState, finish: FinishFn, realtime: bool = False) -> list:
+def build_tools(tenant: Tenant, state: CallState, finish: FinishFn, realtime: bool = False,
+                phrases: dict | None = None) -> list:
     """Returns a list of FunctionSchema objects, ready to pass straight into
     LLMContext(..., tools=build_tools(...)).
 
@@ -35,6 +36,8 @@ def build_tools(tenant: Tenant, state: CallState, finish: FinishFn, realtime: bo
     to send a fixed line to, so end_call / mark_dnc return the closing line in
     the tool result and the model says it. run_llm must stay on: with
     run_llm=False the result never reaches Gemini and the call freezes.
+    phrases: the fixed lines to use (vaani/phrases.py translates them for non-Hindi
+    callers); default: the tenant's own.
     """
     from pipecat.adapters.schemas.function_schema import FunctionSchema
     from pipecat.frames.frames import FunctionCallResultProperties
@@ -46,7 +49,7 @@ def build_tools(tenant: Tenant, state: CallState, finish: FinishFn, realtime: bo
     def closing_result(text: str) -> dict:
         return {"ok": True, "say_exactly_then_stop": text} if realtime else {"ok": True}
 
-    phrases = tenant.phrases
+    phrases = phrases or tenant.phrases
 
     facts_path = ROOT / "data" / tenant.tenant_id / "facts.json"
     facts = load_facts(facts_path) if facts_path.exists() else None

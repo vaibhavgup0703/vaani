@@ -271,11 +271,29 @@ class CaptionHubTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.calls, [])
         self.assertEqual(v.got[0]["text"], "வணக்கம்")
 
-    async def test_agent_is_translated_as_male_customer_without_gender(self):
+    async def test_each_speakers_gender_reaches_the_translator(self):
         self.hub.join("r", FakeViewer(), "hi-IN")
-        await self.hub.publish("r", "agent", "hello", "en-IN")
-        await self.hub.publish("r", "customer", "hi", "en-IN")
-        self.assertEqual(self.calls, [("hello", "en-IN", "hi-IN", "Male"), ("hi", "en-IN", "hi-IN", None)])
+        await self.hub.publish("r", "agent", "hello", "en-IN", gender="Male")
+        await self.hub.publish("r", "customer", "hi", "en-IN", gender="Female")
+        await self.hub.publish("r", "customer", "ok", "en-IN")
+        self.assertEqual(self.calls, [("hello", "en-IN", "hi-IN", "Male"), ("hi", "en-IN", "hi-IN", "Female"),
+                                      ("ok", "en-IN", "hi-IN", None)])
+
+    async def test_publish_returns_what_was_shown_for_the_call_record(self):
+        self.hub.join("r", FakeViewer(), "hi-IN")
+        self.hub.join("r", FakeViewer(), "en-IN")
+        shown = await self.hub.publish("r", "customer", "hello", "en-IN")
+        self.assertEqual(shown["hi-IN"]["text"], "[hi-IN] hello")
+        self.assertEqual(shown["en-IN"]["text"], "hello")
+        self.assertIn("ms", shown["hi-IN"])
+        self.assertEqual(await self.hub.publish("nobody", "customer", "hello", "en-IN"), {})
+
+    def test_sarvam_gender_mapping(self):
+        from vaani.captions import sarvam_gender
+        self.assertEqual(sarvam_gender("male"), "Male")
+        self.assertEqual(sarvam_gender("Female"), "Female")
+        self.assertIsNone(sarvam_gender(None))
+        self.assertIsNone(sarvam_gender(""))
 
     async def test_two_viewers_same_language_one_translation(self):
         a, b = FakeViewer(), FakeViewer()
@@ -312,6 +330,81 @@ class CaptionHubTests(unittest.IsolatedAsyncioTestCase):
         hub.join("r", v, "hi-IN")
         await hub.publish("r", "customer", "hello", "en-IN")
         self.assertEqual(v.got[0]["text"], "hello")
+
+
+class FixedLinesInCallerLanguage(unittest.IsolatedAsyncioTestCase):
+    PHRASES = {"opening": "x", "closing_success": "धन्यवाद, sample भेज देंगे", "closing_generic": "जी धन्यवाद",
+               "closing_dnc": "माफ़ कीजिए", "closing_timeout": "बाकी WhatsApp पर", "idle_check": ["हेलो?", "लाइन पर हैं?"]}
+
+    async def asyncSetUp(self):
+        from vaani import phrases
+        phrases._cache.clear()
+        self.calls = []
+
+        async def fake(text, source, target, speaker_gender=None):
+            self.calls.append((text, target, speaker_gender))
+            return f"<{target}>{text}"
+
+        self.fake = fake
+
+    async def test_hindi_caller_needs_no_translation(self):
+        from vaani.phrases import localize
+        ph, opening, exact = await localize("t", self.PHRASES, "नमस्ते", "hi-IN", translate=self.fake)
+        self.assertFalse(exact)
+        self.assertEqual((ph, opening, self.calls), (self.PHRASES, "नमस्ते", []))
+
+    async def test_every_fixed_line_is_translated_once_and_cached(self):
+        from vaani.phrases import localize
+        ph, opening, exact = await localize("t", self.PHRASES, "नमस्ते", "ta-IN", translate=self.fake)
+        self.assertTrue(exact)
+        self.assertEqual(opening, "<ta-IN>नमस्ते")
+        self.assertEqual(ph["closing_generic"], "<ta-IN>जी धन्यवाद")
+        self.assertEqual(ph["idle_check"], ["<ta-IN>हेलो?", "<ta-IN>लाइन पर हैं?"])
+        self.assertEqual(len(self.calls), 7)              # opening + 4 closings + 2 idle lines
+        self.assertTrue(all(g == "Male" for _, _, g in self.calls))
+        await localize("t", self.PHRASES, "नमस्ते 2", "ta-IN", translate=self.fake)
+        self.assertEqual(len(self.calls), 8)              # 2nd call: only the opening (it has the shop name)
+
+    async def test_failed_translation_falls_back_to_hindi(self):
+        from vaani.phrases import localize
+
+        async def broken(*a, **k):
+            raise RuntimeError("network down")
+
+        ph, opening, exact = await localize("t", self.PHRASES, "नमस्ते", "en-IN", translate=broken)
+        self.assertFalse(exact)
+        self.assertEqual((ph, opening), (self.PHRASES, "नमस्ते"))
+
+
+class EvalChecks(unittest.TestCase):
+    """The scripted-call checks themselves (evals/run_evals.py), on hand-made turns."""
+
+    def run_check(self, agent_lines, tools_at=None, ended_at=None, **scenario):
+        from evals.run_evals import Scenario, Turn, check
+        turns = [Turn(customer=f"c{i}", agent=a, tools=(tools_at or {}).get(i, [])) for i, a in enumerate(agent_lines)]
+        return check(Scenario("t", ["x"] * len(agent_lines), **scenario), turns, ended_at)
+
+    def test_clean_call_passes(self):
+        self.assertEqual(self.run_check(["नमस्ते", "क्या मैं price list और free sample भेज दूँ?", "धन्यवाद"],
+                                        tools_at={2: ["end_call"]}, ended_at=2,
+                                        expect_tool="end_call", expect_end_after=2), [])
+
+    def test_invented_invoice_fails(self):
+        fails = self.run_check(["We are calling about the pending payment for invoice number 86."])
+        self.assertTrue(any("invented" in f for f in fails))
+
+    def test_price_on_the_call_fails(self):
+        fails = self.run_check(["इसका rate 2500 रुपये है"])
+        self.assertTrue(any("price" in f for f in fails))
+
+    def test_repeated_offer_fails(self):
+        offer = "Should I share our price list on your WhatsApp, along with a free sample?"
+        fails = self.run_check([offer, offer], max_offers=1)
+        self.assertTrue(any("offered" in f for f in fails))
+
+    def test_early_end_fails(self):
+        fails = self.run_check(["a", "b", "c"], ended_at=1, expect_end_after=3)
+        self.assertTrue(any("too early" in f for f in fails))
 
 
 if __name__ == "__main__":
