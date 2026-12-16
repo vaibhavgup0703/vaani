@@ -115,7 +115,7 @@ def build_llm(model: str | None = None):
 
     from pipecat.services.openai.llm import OpenAILLMService
 
-    from vaani.settings import LLM_KEY
+    from vaani.settings import LLM_KEY, OPENAI_MODEL_EXTRA
 
     kwargs = {"base_url": settings.llm_base_url} if settings.llm_base_url else {}
     return OpenAILLMService(
@@ -125,6 +125,7 @@ def build_llm(model: str | None = None):
             model=model,
             temperature=0.4,
             max_completion_tokens=120,
+            extra=dict(OPENAI_MODEL_EXTRA.get(model, {})),
         ),
     )
 
@@ -155,6 +156,33 @@ def build_gemini_live(model: str, voice: str, turns: str, language: str = "hi-IN
         async def _connection_task_handler(self, config):
             config.input_audio_transcription = AudioTranscriptionConfig(language_codes=[language])
             return await super()._connection_task_handler(config)
+
+        # Has a Gemini session been opened with our prompt and tools yet?
+        _prompt_session_opened = False
+
+        async def _connect(self, session_resumption_handle=None):
+            """Pipecat 1.10 connects once BEFORE our prompt and tools exist, then reconnects
+            to send them. If that first, empty session has already handed out a resumption
+            handle, the reconnect RESUMES it and Gemini keeps the empty setup: no prompt, no
+            tools. First replies then saw 133-542 prompt tokens instead of ~2,200 (calls
+            3be5ce632ba6 'invoice 86', 9e95e01ae076, 36e9de264d6c gemini-4: no end_call or
+            mark_dnc). So never resume a session that was opened without our prompt;
+            reconnects later in the call still resume. Overrides a PRIVATE Pipecat method:
+            re-check it whenever pipecat-ai is upgraded."""
+            if not self._prompt_session_opened:
+                session_resumption_handle = self._session_resumption_handle = None
+            if self._context:  # Pipecat's own test: the config gets the context's prompt + tools
+                self._prompt_session_opened = True
+            return await super()._connect(session_resumption_handle)
+
+        @property
+        def _is_gemini_3(self) -> bool:
+            """Pipecat 1.10 predates Gemini 4: it looks for "gemini-3" in the model name and
+            gives every other model its Gemini 2.5 code path, which never sends the nudge a
+            3.x-style model needs before it speaks. Gemini 4 Live then stayed silent at the
+            start of the call (11 Dec: first audio after 42 s, only once the caller spoke).
+            Treat gemini-4 like 3.x. PRIVATE Pipecat property: re-check it on upgrade."""
+            return super()._is_gemini_3 or "gemini-4" in str(self._settings.model)
 
     return GeminiLiveWithLanguageHint(
         api_key=_gemini_key(),

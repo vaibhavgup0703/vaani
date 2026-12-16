@@ -8,6 +8,8 @@ Two pages, joined by a room name:
     /        the customer: talks to the agent ("My language" = what the agent speaks)
     /sales   the salesman: live captions of both sides in HIS language (no audio)
 
+And /calls: the dashboard with all saved calls (vaani/dashboard.py, needs DASHBOARD_PASSWORD).
+
 Verified 2026-10-08 against the installed pipecat-ai==1.10.0
 (SmallWebRTCConnection.initialize/renegotiate/get_answer, SmallWebRTCTransport
 positional (connection, TransportParams)) by reading the package source in
@@ -17,14 +19,17 @@ that reading changed.
 import argparse
 import asyncio
 import re
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
+from vaani import db
 from vaani.bot import run_call
 from vaani.captions import hub
 from vaani.compliance import normalize_in
+from vaani.dashboard import router as dashboard_router
 from vaani.tenant import CallState, Lead, Tenant
 from vaani.settings import (
     DEFAULT_LANGUAGE,
@@ -78,7 +83,24 @@ logger.add(
 
 WEBRTC_SAMPLE_RATE = 16000
 
-app = FastAPI(title="Vaani -- browser test")
+DB_DOWN = ("The database is not running: calls have no customer memory and do not appear in /calls. "
+           "Start Docker Desktop and the vaani-db container, then restart this server.")
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    """At server start: say loudly if the database is down; if it is up, catch up on missed calls."""
+    if db.enabled():
+        if await db.reachable():
+            if added := await db.save_missed_calls():
+                logger.info(f"db: added {added} call(s) that happened while the database was down")
+        else:
+            logger.error(DB_DOWN)
+    yield
+
+
+app = FastAPI(title="Vaani -- browser test", lifespan=lifespan)
+app.include_router(dashboard_router)      # /calls
 CONNECTIONS: dict[str, object] = {}
 TASKS: set = set()  # keep references so running calls are not garbage-collected
 
@@ -113,6 +135,14 @@ def _check(value, choices, name: str) -> None:
 def _check_room(room: str) -> None:
     if not ROOM_RE.match(room):
         raise HTTPException(status_code=400, detail="room: 1-32 letters, digits, _ or -")
+
+
+@app.get("/api/status")
+async def status():
+    """For the test page's warning. ok | down | off (no DATABASE_URL)."""
+    if not db.enabled():
+        return {"database": "off"}
+    return {"database": "ok" if await db.reachable() else "down"}
 
 
 @app.post("/api/offer")
@@ -220,6 +250,7 @@ CLIENT_HTML = """
 <head><meta charset="utf-8"><title>Vaani -- browser test</title></head>
 <body style="font-family: sans-serif; max-width: 480px; margin: 40px auto;">
   <h2>Vaani -- talk to the agent</h2>
+  <p id="dbWarning" role="alert" hidden style="background:#fdecea; color:#8a1c0d; padding:10px; border-radius:6px;"></p>
   <p>
     Shop name (what the agent should call you):
     <input id="shop" value="सूर्या इलेक्ट्रिकल्स" style="width: 100%; box-sizing: border-box;">
@@ -277,7 +308,17 @@ syncPage();
 window.addEventListener('pageshow', syncPage);   // also after Back/Forward (page cache)
 const log = (m) => { document.getElementById('log').textContent += m + "\\n"; };
 
+// Without the database a call still works, but the agent remembers nothing: say so before the call.
+const checkDatabase = async () => {
+  const s = await fetch('/api/status').then(r => r.json()).catch(() => ({}));
+  $('dbWarning').hidden = s.database !== 'down' && s.database !== 'off';
+  $('dbWarning').textContent = s.database === 'off'
+    ? 'The database is switched off (no DATABASE_URL in .env): no customer memory, no dashboard.' : '__DB_DOWN__';
+};
+checkDatabase();
+
 document.getElementById('start').onclick = async () => {
+  checkDatabase();
   document.getElementById('start').disabled = true;
   const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
   pc = new RTCPeerConnection();
@@ -393,6 +434,7 @@ def _language_options() -> str:
 # so the page and the server can never disagree.
 PAGE_HTML = (
     CLIENT_HTML.replace("__PIPELINES__", _options(PIPELINE_CHOICES))
+    .replace("__DB_DOWN__", DB_DOWN)
     .replace("__LLMS__", _options(LLM_CHOICES))
     .replace("__TTS__", _options(TTS_CHOICES))
     .replace("__LIVE_MODELS__", _options(LIVE_MODEL_CHOICES))

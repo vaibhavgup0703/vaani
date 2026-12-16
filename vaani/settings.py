@@ -27,12 +27,12 @@ class Settings:
     # --- Provider switches (A/B test by editing .env, no code changes) ---
     stt_provider: str = field(default_factory=lambda: _env("STT_PROVIDER", "sarvam"))  # sarvam | deepgram
     tts_provider: str = field(default_factory=lambda: _env("TTS_PROVIDER", "sarvam"))  # sarvam | cartesia
-    llm_model: str = field(default_factory=lambda: _env("LLM_MODEL", "gpt-4o-mini"))
+    llm_model: str = field(default_factory=lambda: _env("LLM_MODEL", "gpt-6-luna"))
     # Any OpenAI-compatible provider works by setting these two (e.g. Gemini or
     # Groq free tiers). Leave empty to use OpenAI with OPENAI_API_KEY.
     llm_base_url: str = field(default_factory=lambda: _env("LLM_BASE_URL"))
     llm_api_key: str = field(default_factory=lambda: _env("LLM_API_KEY"))
-    postcall_model: str = field(default_factory=lambda: _env("POSTCALL_MODEL", "gpt-4o-mini"))
+    postcall_model: str = field(default_factory=lambda: _env("POSTCALL_MODEL", "gpt-6-luna"))
 
     # Verified 2026-10-08 against the installed pipecat-ai==1.10.0: bulbul:v2
     # is deprecated and Sarvam's API now rejects it outright. v3 is the only
@@ -51,6 +51,9 @@ class Settings:
     gemini_api_key: str = field(default_factory=lambda: _env("GEMINI_API_KEY"))
     # Postgres (vaani/db.py). Empty = database OFF, calls saved as JSON only.
     database_url: str = field(default_factory=lambda: _env("DATABASE_URL"))
+    # The /calls dashboard (vaani/dashboard.py). Empty password = dashboard OFF.
+    dashboard_password: str = field(default_factory=lambda: _env("DASHBOARD_PASSWORD"))
+    dashboard_tenant: str = field(default_factory=lambda: _env("DASHBOARD_TENANT", "demo_wires"))
 
     # --- Telephony (Plivo) -- inert until server.py is plugged back in ---
     plivo_auth_id: str = field(default_factory=lambda: _env("PLIVO_AUTH_ID"))
@@ -89,7 +92,11 @@ LLM_KEY = settings.llm_api_key or settings.openai_api_key
 # Model codes verified in Google AI Studio on 2026-11-25 (see STATUS.md).
 PIPELINE_CHOICES = ("cascade", "gemini_live")
 # cascade: Sarvam STT -> LLM -> TTS. Text LLMs, OpenAI or Gemini:
-OPENAI_LLM_CHOICES = ("gpt-4o-mini", "gpt-4.1-mini")
+# OpenAI shuts down gpt-4o-mini and gpt-4.1-mini on 14 Jan 2027; kept as a fallback until then.
+OPENAI_LLM_CHOICES = ("gpt-6-luna", "gpt-4.1-mini", "gpt-4o-mini")
+# Extra request settings a model needs. gpt-6-luna answers HTTP 400 to our temperature (and to
+# tools) unless reasoning is off; off is also what a phone call wants. Tested 15 Dec 2026.
+OPENAI_MODEL_EXTRA = {"gpt-6-luna": {"reasoning_effort": "none"}}
 GEMINI_LLM_CHOICES = ("gemini-4-hydrogen", "gemini-3.5-flash-lite", "gemini-3.8-flash")
 LLM_CHOICES = OPENAI_LLM_CHOICES + GEMINI_LLM_CHOICES
 TTS_CHOICES = ("sarvam", "cartesia")

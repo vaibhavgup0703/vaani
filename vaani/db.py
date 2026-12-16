@@ -6,7 +6,8 @@ Two rules:
 1. The database is OPTIONAL. If DATABASE_URL is not set, every function does
    nothing and returns None/False; the JSON files in data/calls/ still save calls.
 2. The database must never break a live call. Public functions catch their own
-   errors, log a warning and return None/False.
+   errors, log a warning and return None/False. Only the dashboard reads raise:
+   that page must say "database down" instead of showing an empty list.
 
 Why blocking psycopg on a worker thread, not psycopg's async mode:
 psycopg's async mode cannot run on Windows' default event loop (ProactorEventLoop).
@@ -18,7 +19,9 @@ Check the setup:   python -m vaani.db
 from __future__ import annotations
 
 import asyncio
+import json
 from datetime import datetime, timezone
+from pathlib import Path
 
 from loguru import logger
 
@@ -95,6 +98,18 @@ def _upsert_customer(cur, tenant_id: str, lead: Lead) -> str:
     return cur.fetchone()[0]
 
 
+def _customer_with_newer_call(cur, state: CallState) -> str | None:
+    """The customer's id if the database already has a later call of theirs, else None."""
+    cur.execute(
+        """SELECT cu.id FROM customers cu JOIN calls c ON c.customer_id = cu.id
+           WHERE cu.tenant_id = %s AND cu.phone_e164 = %s AND c.started_at > %s
+           LIMIT 1""",
+        (state.tenant_id, state.lead.phone, _ts(state.started_at)),
+    )
+    row = cur.fetchone()
+    return row[0] if row else None
+
+
 def _insert_call(cur, state: CallState, customer_id: str) -> None:
     from psycopg.types.json import Jsonb
 
@@ -125,9 +140,31 @@ def _save_call_sync(tenant: Tenant, state: CallState) -> str:
     # psycopg: leaving `with conn` commits; an exception inside it rolls back.
     with _connect() as conn, conn.cursor() as cur:
         _upsert_tenant(cur, tenant)
-        customer_id = _upsert_customer(cur, tenant.tenant_id, state.lead)
+        # An older call saved late (save_missed_calls) must not undo newer customer details.
+        customer_id = _customer_with_newer_call(cur, state) or _upsert_customer(cur, tenant.tenant_id, state.lead)
         _insert_call(cur, state, customer_id)
     return str(customer_id)
+
+
+def _missed_calls_sync(folder: Path) -> list[CallState]:
+    """Calls whose JSON copy says the database save failed and that are still not in the database."""
+    missed = []
+    for path in sorted(folder.glob("*.json")):              # file names start with the time: oldest first
+        text = path.read_text(encoding="utf-8")
+        if '"db_saved"' not in text:
+            continue
+        try:
+            data = json.loads(text)
+            if any(e.get("kind") == "db_saved" and not e.get("ok") for e in data["events"]):
+                missed.append(CallState(**{**data, "lead": Lead(**data["lead"])}))
+        except (ValueError, KeyError, TypeError) as e:
+            logger.warning(f"db: {path.name} is not a readable call record: {type(e).__name__}")
+    if not missed:
+        return []
+    with _connect() as conn, conn.cursor() as cur:
+        cur.execute("SELECT id FROM calls WHERE id = ANY(%s)", ([s.call_id for s in missed],))
+        present = {row[0] for row in cur.fetchall()}
+    return [s for s in missed if s.call_id not in present]
 
 
 def _last_call_summary_sync(tenant_id: str, phone: str) -> dict | None:
@@ -144,6 +181,21 @@ def _last_call_summary_sync(tenant_id: str, phone: str) -> dict | None:
         )
         row = cur.fetchone()
     return {"summary": row[0], "started_at": row[1]} if row else None
+
+
+def _customer_history_sync(tenant_id: str, phone: str, limit: int) -> list[dict]:
+    with _connect() as conn, conn.cursor() as cur:
+        cur.execute(
+            """SELECT c.started_at, c.extraction
+               FROM calls c
+               JOIN customers cu ON cu.id = c.customer_id
+               WHERE cu.tenant_id = %s AND cu.phone_e164 = %s
+                 AND c.extraction IS NOT NULL
+               ORDER BY c.started_at DESC
+               LIMIT %s""",
+            (tenant_id, phone, limit),
+        )
+        return [{"started_at": started_at, "extraction": extraction} for started_at, extraction in cur.fetchall()]
 
 
 # ---------------------------------------------------------------- public (async, never raise)
@@ -164,6 +216,34 @@ async def save_call(tenant: Tenant, state: CallState) -> bool:
         return False
 
 
+async def reachable() -> bool:
+    """Can we talk to the database right now? (False also when it is switched off.)"""
+    def ping():
+        with _connect() as conn:
+            conn.execute("SELECT 1")
+
+    if not enabled():
+        return False
+    try:
+        await asyncio.to_thread(ping)
+        return True
+    except Exception:
+        return False
+
+
+async def save_missed_calls(folder: Path | None = None) -> int:
+    """Add the calls that happened while the database was down, from their JSON copies.
+    Returns how many were added. Safe to run again: a call is never added twice."""
+    if not enabled():
+        return 0
+    try:
+        missed = await asyncio.to_thread(_missed_calls_sync, folder or settings.calls_dir)
+        return sum([await save_call(Tenant.load(s.tenant_id), s) for s in missed])
+    except Exception as e:
+        logger.warning(f"db: could not add missed calls: {type(e).__name__}: {e}")
+        return 0
+
+
 async def last_call_summary(tenant_id: str, phone: str) -> dict | None:
     """{'summary': str, 'started_at': datetime} of this customer's latest summarised call, or None."""
     if not enabled():
@@ -173,6 +253,64 @@ async def last_call_summary(tenant_id: str, phone: str) -> dict | None:
     except Exception as e:
         logger.warning(f"db: could not read last call for this customer: {type(e).__name__}: {e}")
         return None
+
+
+async def customer_history(tenant_id: str, phone: str, limit: int = 5) -> list[dict]:
+    """This customer's latest calls that have a post-call record, newest first:
+    [{"started_at": datetime, "extraction": dict}]. [] for a new customer or on any error."""
+    if not enabled():
+        return []
+    try:
+        return await asyncio.to_thread(_customer_history_sync, tenant_id, phone, limit)
+    except Exception as e:
+        logger.warning(f"db: could not read this customer's history: {type(e).__name__}: {e}")
+        return []
+
+
+# ---------------------------------------------------------------- dashboard reads (async, DO raise)
+
+_CALL_ROW = """SELECT c.id, c.direction, c.started_at, c.ended_at, c.extraction,
+                      cu.shop_name, cu.contact_name, cu.phone_e164 AS phone, cu.city"""
+
+
+def _rows(sql: str, params: tuple) -> list[dict]:
+    from psycopg.rows import dict_row
+
+    with _connect() as conn, conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(sql, params)
+        return cur.fetchall()
+
+
+async def list_calls(tenant_id: str, limit: int = 200) -> list[dict]:
+    """The tenant's latest calls, newest first, without transcripts."""
+    return await asyncio.to_thread(_rows, _CALL_ROW + """
+        FROM calls c JOIN customers cu ON cu.id = c.customer_id
+        WHERE c.tenant_id = %s
+        ORDER BY c.started_at DESC
+        LIMIT %s""", (tenant_id, limit))
+
+
+async def get_call(tenant_id: str, call_id: str) -> dict | None:
+    """One call with its transcript, config and events; None if this tenant has no such call."""
+    rows = await asyncio.to_thread(_rows, _CALL_ROW + """,
+               c.ended_by, c.end_reason, c.config, c.transcript, c.events
+        FROM calls c JOIN customers cu ON cu.id = c.customer_id
+        WHERE c.tenant_id = %s AND c.id = %s""", (tenant_id, call_id))
+    return rows[0] if rows else None
+
+
+async def price_list_due(tenant_id: str) -> list[dict]:
+    """Customers who agreed to get the price list/sample and did not say no on a later call.
+    One row per customer (the latest call where they agreed), newest first."""
+    return await asyncio.to_thread(_rows, _CALL_ROW + """
+        FROM calls c JOIN customers cu ON cu.id = c.customer_id
+        WHERE c.tenant_id = %s
+          AND c.extraction->>'disposition' = 'sample_requested'
+          AND NOT EXISTS (
+              SELECT 1 FROM calls later
+              WHERE later.customer_id = c.customer_id AND later.started_at > c.started_at
+                AND later.extraction->>'disposition' IN ('sample_requested', 'not_interested', 'dnc'))
+        ORDER BY c.started_at DESC""", (tenant_id,))
 
 
 # ---------------------------------------------------------------- setup check

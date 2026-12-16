@@ -399,6 +399,29 @@ class TestPagePhone(unittest.TestCase):
         self.assertNotIn("12345", r.json()["detail"])
 
 
+class DatabaseWarning(unittest.TestCase):
+    """16 Dec: two calls ran with the database off, and only the log file said so."""
+
+    def status(self, enabled, reachable):
+        from unittest import mock
+
+        from fastapi.testclient import TestClient
+
+        import run_webrtc
+        with mock.patch.object(run_webrtc.db, "enabled", return_value=enabled), \
+                mock.patch.object(run_webrtc.db, "reachable", mock.AsyncMock(return_value=reachable)):
+            return TestClient(run_webrtc.app).get("/api/status").json()
+
+    def test_the_test_page_can_see_whether_the_database_works(self):
+        self.assertEqual(self.status(True, True), {"database": "ok"})
+        self.assertEqual(self.status(True, False), {"database": "down"})
+        self.assertEqual(self.status(False, False), {"database": "off"})
+
+    def test_the_test_page_shows_it(self):
+        import run_webrtc
+        self.assertIn("/api/status", run_webrtc.PAGE_HTML)
+
+
 class EvalChecks(unittest.TestCase):
     """The scripted-call checks themselves (evals/run_evals.py), on hand-made turns."""
 
@@ -428,6 +451,112 @@ class EvalChecks(unittest.TestCase):
     def test_early_end_fails(self):
         fails = self.run_check(["a", "b", "c"], ended_at=1, expect_end_after=3)
         self.assertTrue(any("too early" in f for f in fails))
+
+    def test_returning_customer_must_hear_a_follow_up(self):
+        intro = "हम डेमो वायर्स से हैं, wire बनाते हैं। आप क्या रखते हैं?"
+        follow = "पिछली बार आपने sample के लिए कहा था, क्या वो मिल गया?"
+        self.assertTrue(any("follow up" in f for f in self.run_check(["नमस्ते", intro, "ठीक है"], history="x")))
+        self.assertEqual(self.run_check(["नमस्ते", follow, "ठीक है"], history="x"), [])
+
+    def test_the_goodbye_line_is_not_an_offer(self):
+        goodbye = "मैं price list WhatsApp कर देता हूँ, हम sample भेज देंगे। धन्यवाद।"
+        self.assertEqual(self.run_check(["नमस्ते", "price list और sample भेज दूँ?", goodbye], ended_at=2), [])
+
+    def test_claiming_the_sample_was_sent_fails(self):
+        fails = self.run_check(["नमस्ते", "हमने आपको sample भेज दिया था, मिला?"], history="x")
+        self.assertTrue(any("claimed" in f for f in fails))
+
+
+class GeminiLiveStartup(unittest.IsolatedAsyncioTestCase):
+    """The two Pipecat 1.10 overrides in services.build_gemini_live. No network: Pipecat's
+    own _connect is replaced by a recorder of the resumption handle it is given."""
+
+    def build(self, model):
+        from unittest import mock
+        from vaani import services
+        with mock.patch.object(services, "_gemini_key", return_value="test-key"):
+            return services.build_gemini_live(model, "Charon", "local", "hi-IN")
+
+    async def test_prompt_session_never_resumes_the_empty_one(self):
+        from unittest import mock
+        from pipecat.processors.aggregators.llm_context import LLMContext
+        from pipecat.services.google.gemini_live.llm import GeminiLiveLLMService
+
+        svc = self.build("gemini-4-live")
+        sent = []
+
+        async def pipecat_connect(self_, session_resumption_handle=None):
+            sent.append(session_resumption_handle)
+
+        with mock.patch.object(GeminiLiveLLMService, "_connect", pipecat_connect):
+            await svc._connect()                          # call start: no prompt yet
+            svc._session_resumption_handle = "H-empty"    # that empty session hands out a handle
+            svc._context = LLMContext([{"role": "system", "content": "prompt"}])
+            await svc._connect("H-empty")                 # the reconnect that carries prompt + tools
+            self.assertIsNone(svc._session_resumption_handle)
+            svc._session_resumption_handle = "H-prompt"   # later: a network drop mid-call
+            await svc._connect("H-prompt")
+
+        self.assertEqual(sent, [None, None, "H-prompt"])
+
+    async def test_gemini_4_gets_the_gemini_3_code_path(self):
+        self.assertTrue(self.build("gemini-4-live")._is_gemini_3)
+        self.assertTrue(self.build("gemini-3.8-live")._is_gemini_3)
+        self.assertFalse(self.build("gemini-2.5-flash-native-audio")._is_gemini_3)
+
+
+class SilentCustomer(unittest.IsolatedAsyncioTestCase):
+    async def test_a_customer_who_never_spoke_is_not_judged_by_a_model(self):
+        # 15 Dec: the model wrote "not_interested" for a call where only our greeting was spoken,
+        # and customer memory would have repeated that on the next call.
+        from types import SimpleNamespace as NS
+        from unittest import mock
+
+        from vaani import postcall
+        state = NS(transcript=[{"role": "assistant", "content": "नमस्ते सर"}], events=[{"kind": "watchdog_timeout"}])
+        with mock.patch("openai.AsyncOpenAI", side_effect=AssertionError("no model call expected")), \
+                mock.patch("vaani.settings.LLM_KEY", "test-key"):
+            record = await postcall.extract(Tenant.load("demo_wires"), state)
+        self.assertEqual(record["disposition"], "incomplete")
+
+
+class Gpt6Luna(unittest.IsolatedAsyncioTestCase):
+    """gpt-6-luna rejects our temperature unless reasoning is off (HTTP 400, tested 15 Dec 2026)."""
+
+    def test_luna_is_the_default_and_the_old_models_stay(self):
+        from vaani.settings import OPENAI_LLM_CHOICES
+        self.assertEqual(OPENAI_LLM_CHOICES[0], "gpt-6-luna")      # first = preselected on the test page
+        self.assertTrue({"gpt-4o-mini", "gpt-4.1-mini"} <= set(OPENAI_LLM_CHOICES))
+
+    async def test_cascade_switches_reasoning_off_for_luna_only(self):
+        from unittest import mock
+
+        from vaani import services
+        with mock.patch("vaani.settings.LLM_KEY", "test-key"):
+            self.assertEqual(services.build_llm("gpt-6-luna")._settings.extra, {"reasoning_effort": "none"})
+            self.assertEqual(services.build_llm("gpt-4.1-mini")._settings.extra, {})
+
+    async def test_postcall_switches_reasoning_off_for_luna_only(self):
+        from types import SimpleNamespace as NS
+        from unittest import mock
+
+        from vaani import postcall
+        sent = []
+
+        class FakeOpenAI:
+            def __init__(self, **_):
+                self.chat = NS(completions=NS(create=self.create))
+
+            async def create(self, **kw):
+                sent.append(kw)
+                return NS(choices=[NS(message=NS(content='{"summary": "ok"}'))])
+
+        state = NS(transcript=[{"role": "user", "content": "हाँ"}], events=[])
+        with mock.patch("openai.AsyncOpenAI", FakeOpenAI), mock.patch("vaani.settings.LLM_KEY", "test-key"):
+            for model in ("gpt-6-luna", "gpt-4o-mini"):
+                self.assertEqual(await postcall.extract(Tenant.load("demo_wires"), state, model=model), {"summary": "ok"})
+        self.assertEqual([(k["model"], k.get("reasoning_effort")) for k in sent],
+                         [("gpt-6-luna", "none"), ("gpt-4o-mini", None)])
 
 
 if __name__ == "__main__":

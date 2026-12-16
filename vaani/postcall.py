@@ -77,10 +77,16 @@ def relevant_events(events: list[dict]) -> list[dict]:
     return [e for e in events if e.get("kind") in END_EVENTS]
 
 
-async def extract(tenant: Tenant, state: CallState) -> dict | None:
+async def extract(tenant: Tenant, state: CallState, model: str | None = None) -> dict | None:
+    """model: default settings.postcall_model; evals/compare_postcall.py passes others."""
     if not state.transcript:
         return {"disposition": "incomplete", "summary": "No conversation captured."}
-    from vaani.settings import LLM_KEY
+    decided = any(e.get("kind") in ("end_call", "mark_dnc") for e in state.events)
+    if not decided and not any(t.get("role") == "user" for t in state.transcript):
+        return {"disposition": "incomplete", "summary": "The customer never spoke."}   # nothing to judge
+    from vaani.settings import LLM_KEY, OPENAI_MODEL_EXTRA
+
+    model = model or settings.postcall_model
 
     if not LLM_KEY:
         logger.warning("No LLM key set; skipping post-call extraction")
@@ -93,8 +99,9 @@ async def extract(tenant: Tenant, state: CallState) -> dict | None:
     events = json.dumps(relevant_events(state.events), ensure_ascii=False)
     try:
         resp = await client.chat.completions.create(
-            model=settings.postcall_model,
+            model=model,
             temperature=0,
+            **OPENAI_MODEL_EXTRA.get(model, {}),
             response_format={"type": "json_schema",
                              "json_schema": {"name": "call_record", "strict": True, "schema": SCHEMA}},
             messages=[
@@ -104,5 +111,5 @@ async def extract(tenant: Tenant, state: CallState) -> dict | None:
         )
         return json.loads(resp.choices[0].message.content)
     except Exception as e:  # never lose the call record because extraction failed
-        logger.error(f"Post-call extraction failed: {e}")
+        logger.error(f"Post-call extraction failed ({model}): {e}")
         return None

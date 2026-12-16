@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vaani calls</title>
+<style nonce="__NONCE__">
+  :root { color-scheme: light dark;
+    --bg: light-dark(#f6f7f9, #14161a); --card: light-dark(#fff, #1d2026); --line: light-dark(#dfe3e8, #333842);
+    --text: light-dark(#1b1f24, #e8eaed); --muted: light-dark(#5c6670, #a0a8b2); --accent: light-dark(#0b5cad, #7db8f5);
+    --hot: light-dark(#a3270f, #ff9c85); --warm: light-dark(#7a5200, #f0c265); --cold: light-dark(#4a5561, #aab4bf); }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, "Nirmala UI", sans-serif; }
+  header { display: flex; align-items: center; gap: 12px; padding: 14px 20px; background: var(--card); border-bottom: 1px solid var(--line); }
+  h1 { font-size: 18px; margin: 0; flex: 1; } h2 { font-size: 16px; margin: 0 0 8px; } h3 { font-size: 14px; margin: 18px 0 6px; }
+  main { max-width: 1200px; margin: 0 auto; padding: 20px; display: grid; gap: 20px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 16px; min-width: 0; }
+  .muted { color: var(--muted); } .error { color: var(--hot); font-weight: 600; }
+  button, select, input { font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; }
+  button { cursor: pointer; } button.link { border: 0; padding: 0; background: none; color: var(--accent); text-align: left; text-decoration: underline; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  #login { max-width: 360px; margin: 12vh auto 0; } #login form { display: grid; gap: 10px; }
+  .filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 10px; } .filters h2 { margin: 0 8px 0 0; }
+  .scroll { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; } th { text-align: left; font-weight: 600; color: var(--muted); font-size: 13px; }
+  th, td { padding: 8px 12px 8px 0; border-bottom: 1px solid var(--line); vertical-align: top; } td.nowrap { white-space: nowrap; }
+  .phone { white-space: nowrap; } td.summary { min-width: 220px; overflow-wrap: anywhere; } tbody tr:last-child td { border-bottom: 0; }
+  .hot { color: var(--hot); font-weight: 600; } .warm { color: var(--warm); font-weight: 600; } .cold { color: var(--cold); }
+  .tag { display: inline-block; font-size: 12px; border: 1px solid var(--line); border-radius: 4px; padding: 0 6px; color: var(--muted); margin-left: 6px; }
+  dialog { width: min(760px, 94vw); max-height: 90vh; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--text); padding: 20px; }
+  dialog::backdrop { background: rgb(0 0 0 / .45); } .top { display: flex; gap: 12px; align-items: start; } .top h2 { flex: 1; }
+  dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0; } dt { color: var(--muted); } dd { margin: 0; overflow-wrap: anywhere; }
+  .turn { margin: 8px 0; padding: 8px 12px; border-radius: 8px; background: var(--bg); max-width: 85%; width: fit-content; } .turn.user { margin-left: auto; }
+  .turn b { display: block; font-size: 12px; color: var(--muted); font-weight: 600; }
+  @media (max-width: 600px) { main { padding: 12px; } dl { grid-template-columns: 1fr; } dd { margin-bottom: 6px; } }
+</style>
+</head>
+<body>
+<section id="login" class="card" hidden>
+  <h1>Vaani calls</h1>
+  <form id="loginForm">
+    <label for="password">Password</label>
+    <input id="password" type="password" autocomplete="current-password" required>
+    <button>Log in</button>
+    <div id="loginError" class="error" role="alert"></div>
+  </form>
+</section>
+
+<div id="app" hidden>
+  <header>
+    <h1>Calls <span id="tenant" class="tag"></span></h1>
+    <button id="refresh">Refresh</button>
+    <button id="logout">Log out</button>
+  </header>
+  <main>
+    <div id="error" class="error" role="alert" hidden></div>
+    <section class="card" id="dueCard">
+      <h2 id="dueTitle">Price list to send</h2>
+      <p class="muted">These customers agreed to get it, but nothing sends WhatsApp messages yet: send it by hand. A customer stays here until a later call says no.</p>
+      <div class="scroll"><table><thead><tr><th>Shop</th><th>Asked on</th><th>Wants</th></tr></thead><tbody id="due"></tbody></table></div>
+    </section>
+    <section class="card" id="callsCard">
+      <div class="filters">
+        <h2 id="count">Calls</h2>
+        <label>Outcome <select id="outcome"><option value="">All</option></select></label>
+        <label>Search <input id="search" type="search" placeholder="shop, phone, summary"></label>
+      </div>
+      <div class="scroll"><table><thead><tr><th>When</th><th>Shop</th><th>Outcome</th><th>Score</th><th>Summary</th></tr></thead><tbody id="rows"></tbody></table></div>
+    </section>
+  </main>
+</div>
+
+<dialog id="detail" aria-labelledby="dTitle">
+  <div class="top"><h2 id="dTitle"></h2><button id="close">Close</button></div>
+  <dl id="dFields"></dl>
+  <h3>What the agent was told about earlier calls</h3><div id="dMemory" class="muted"></div>
+  <h3>Conversation</h3><div id="dTurns"></div>
+</dialog>
+
+<script nonce="__NONCE__">
+// Everything from a call is untrusted text: it only ever goes in through textContent.
+const $ = (id) => document.getElementById(id);
+const OUTCOMES = { sample_requested: 'Wants price list / sample', callback: 'Call back', not_interested: 'Not interested',
+  wrong_person: 'Wrong person', voicemail: 'Voicemail', dnc: 'Do not call', incomplete: 'Cut short', none: 'No summary' };
+const FIELDS = { next_step: 'Next step', products_of_interest: 'Wants', brands_sold: 'Sells now', current_supplier: 'Buys from',
+  monthly_volume: 'Monthly quantity', business_type: 'Business', coverage_area: 'Area', private_label_notes: 'Own brand',
+  objections: 'Concerns', alt_contact: 'Other contact' };
+let calls = [], askedFor = 0;
+
+function el(tag, text, cls) { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; }
+const when = (iso) => iso ? new Date(iso).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
+const outcomeOf = (c) => c.extraction?.disposition || 'none';
+function length(c) {
+  if (!c.ended_at) return '';
+  const s = Math.round((new Date(c.ended_at) - new Date(c.started_at)) / 1000);
+  return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
+}
+function show(v) { return Array.isArray(v) ? v.join(', ') : (v == null || v === 'unknown' ? '' : String(v)); }
+
+async function api(path, options) {
+  let r;
+  try { r = await fetch(path, options); } catch { throw new Error('The server is not answering. Is run_webrtc.py running?'); }
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error(typeof body.detail === 'string' ? body.detail : `Error ${r.status}`); e.status = r.status; throw e; }
+  return body;
+}
+function showLogin() {
+  calls = []; $('rows').replaceChildren(); $('due').replaceChildren();   // no customer data left behind the login box
+  if ($('detail').open) $('detail').close();
+  $('app').hidden = true; $('login').hidden = false; $('password').focus();
+}
+function fail(e) {
+  if (e.status === 401) return showLogin();
+  $('error').textContent = e.message; $('error').hidden = false;
+  $('dueCard').hidden = $('callsCard').hidden = true;      // never an empty table that looks like "no calls"
+}
+
+function shopCell(c) {
+  const td = el('td'), b = el('button', c.shop_name, 'link');
+  b.onclick = () => openCall(c.id);
+  td.append(b);
+  if (c.direction === 'webrtc_test') td.append(el('span', 'test', 'tag'));
+  td.append(el('div', c.phone, 'phone'));
+  if (c.city) td.append(el('div', c.city, 'muted'));
+  return td;
+}
+function emptyRow(columns, text) { const tr = el('tr'), td = el('td', text, 'muted'); td.colSpan = columns; tr.append(td); return tr; }
+
+function render() {
+  const wanted = $('outcome').value, q = $('search').value.trim().toLowerCase();
+  const list = calls.filter(c => (!wanted || outcomeOf(c) === wanted) &&
+    (!q || [c.shop_name, c.contact_name, c.phone, c.city, c.extraction?.summary].some(v => (v || '').toLowerCase().includes(q))));
+  $('count').textContent = list.length === calls.length ? `Calls (${calls.length})` : `Calls (${list.length} of ${calls.length})`;
+  $('rows').replaceChildren(...list.map(c => {
+    const tr = el('tr'), score = c.extraction?.score, time = el('td', when(c.started_at), 'nowrap'), outcome = el('td', OUTCOMES[outcomeOf(c)] || outcomeOf(c));
+    if (length(c)) time.append(el('div', length(c), 'muted'));
+    if (c.extraction?.human_followup_needed) outcome.append(el('div', 'Needs a person', 'hot'));
+    tr.append(time, shopCell(c), outcome, el('td', score || '', ['hot', 'warm', 'cold'].includes(score) ? score : ''), el('td', c.extraction?.summary || '', 'summary'));
+    return tr;
+  }));
+  if (!list.length) $('rows').append(emptyRow(5, calls.length ? 'No call matches.' : 'No calls yet.'));
+}
+
+async function load() {
+  try {
+    const data = await api('/api/calls');
+    $('login').hidden = true; $('app').hidden = false; $('error').hidden = true; $('dueCard').hidden = $('callsCard').hidden = false;
+    calls = data.calls; $('tenant').textContent = data.tenant;
+    const keep = $('outcome').value, present = new Set(calls.map(outcomeOf));
+    $('outcome').replaceChildren(new Option('All', ''), ...Object.entries(OUTCOMES).filter(([k]) => present.has(k)).map(([k, v]) => new Option(v, k)));
+    $('outcome').value = present.has(keep) ? keep : '';
+    $('dueTitle').textContent = `Price list to send (${data.to_send.length})`;
+    $('due').replaceChildren(...data.to_send.map(c => {
+      const tr = el('tr');
+      tr.append(shopCell(c), el('td', when(c.started_at), 'nowrap'), el('td', show(c.extraction?.products_of_interest)));
+      return tr;
+    }));
+    if (!data.to_send.length) $('due').append(emptyRow(3, 'Nobody is waiting.'));
+    render();
+    if (calls.length === data.limit) $('count').append(el('span', `newest ${data.limit} only`, 'tag'));
+  } catch (e) { $('login').hidden = true; $('app').hidden = false; fail(e); }
+}
+
+async function openCall(id) {
+  const mine = ++askedFor;
+  try {
+    const c = await api('/api/calls/' + encodeURIComponent(id));
+    if (mine !== askedFor) return;                          // another call was clicked meanwhile
+    const x = c.extraction || {}, cfg = c.config || {}, fields = [
+      ['When', [when(c.started_at), length(c)].filter(Boolean).join(', ')], ['Phone', c.phone], ['Contact', c.contact_name],
+      ['Outcome', OUTCOMES[outcomeOf(c)] || outcomeOf(c)], ['Score', x.score], ['Summary', x.summary],
+      ...Object.entries(FIELDS).map(([k, label]) => [label, show(x[k])]),
+      ['Ended by', [c.ended_by, c.end_reason].filter(Boolean).join(': ')],
+      ['Model', cfg.pipeline === 'gemini_live' ? cfg.live_model : (cfg.llm_model || cfg.pipeline)]];
+    $('dTitle').textContent = c.shop_name;
+    $('dFields').replaceChildren(...fields.filter(([, v]) => v).flatMap(([k, v]) => [el('dt', k), el('dd', v)]));
+    $('dMemory').textContent = c.memory || 'Nothing: treated as a first call.';
+    $('dTurns').replaceChildren(...c.transcript.map(t => {
+      const d = el('div', null, 'turn ' + t.role);
+      d.append(el('b', t.role === 'user' ? 'Customer' : 'Agent'), el('span', t.content || t.text || ''));
+      return d;
+    }));
+    if (!c.transcript.length) $('dTurns').append(el('div', 'Nothing was recorded.', 'muted'));
+    if (!$('detail').open) $('detail').showModal();
+    $('detail').scrollTop = 0;
+  } catch (e) { fail(e); }
+}
+
+$('loginForm').onsubmit = async (ev) => {
+  ev.preventDefault(); $('loginError').textContent = '';
+  try {
+    await api('/api/dashboard/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: $('password').value }) });
+    await load();
+  } catch (e) { $('loginError').textContent = e.message; }
+  $('password').value = '';
+};
+$('logout').onclick = async () => { try { await api('/api/dashboard/logout', { method: 'POST' }); showLogin(); } catch (e) { fail(e); } };
+$('refresh').onclick = load;
+$('close').onclick = () => $('detail').close();
+$('outcome').onchange = render; $('search').oninput = render;
+load();
+</script>
+</body>
+</html>

@@ -48,6 +48,7 @@ class WithoutDatabase(unittest.TestCase):
             self.assertFalse(db.enabled())
             self.assertFalse(asyncio.run(db.save_call(make_tenant(), make_call("x", "s", time.time()))))
             self.assertIsNone(asyncio.run(db.last_call_summary(TEST_TENANT, "+911111111111")))
+            self.assertEqual(asyncio.run(db.customer_history(TEST_TENANT, "+911111111111")), [])
 
     def test_unknown_direction_is_not_saved(self):
         with mock.patch.object(db, "settings", SimpleNamespace(database_url="postgresql://unused")):
@@ -62,6 +63,9 @@ class WithoutDatabase(unittest.TestCase):
             except ImportError:
                 self.skipTest("psycopg not installed")
             self.assertFalse(asyncio.run(db.save_call(make_tenant(), make_call("x", "s", time.time()))))
+            self.assertEqual(asyncio.run(db.customer_history(TEST_TENANT, "+911111111111")), [])
+            self.assertFalse(asyncio.run(db.reachable()))
+            self.assertEqual(asyncio.run(db.save_missed_calls()), 0)
 
 
 def _psycopg_installed() -> bool:
@@ -99,6 +103,90 @@ class RealDatabase(unittest.TestCase):
 
     def test_unknown_phone_has_no_summary(self):
         self.assertIsNone(asyncio.run(db.last_call_summary(TEST_TENANT, "+910000000001")))
+
+    def test_customer_history_is_newest_first_limited_and_per_customer(self):
+        now = time.time()
+        for i in range(4):
+            self.assertTrue(asyncio.run(db.save_call(make_tenant(), make_call(f"dbtest_h{i}", f"call {i}", now - 86400 * i))))
+        failed = make_call("dbtest_noext", "x", now + 60)
+        failed.extraction = None                             # summary failed: nothing to remember
+        self.assertTrue(asyncio.run(db.save_call(make_tenant(), failed)))
+
+        rows = asyncio.run(db.customer_history(TEST_TENANT, "+911111111111", limit=3))
+        self.assertEqual([r["extraction"]["summary"] for r in rows], ["call 0", "call 1", "call 2"])
+        self.assertGreater(rows[0]["started_at"], rows[1]["started_at"])
+        self.assertEqual(asyncio.run(db.customer_history(TEST_TENANT, "+910000000001")), [])
+        self.assertEqual(asyncio.run(db.customer_history("another_tenant", "+911111111111")), [])
+
+    def save(self, call_id: str, days_ago: float, disposition: str | None, phone: str = "+911111111111", **fields):
+        state = make_call(call_id, "s", time.time() - 86400 * days_ago)
+        state.lead.phone = phone
+        state.extraction = {"disposition": disposition, "summary": "s", **fields} if disposition else None
+        self.assertTrue(asyncio.run(db.save_call(make_tenant(), state)))
+
+    def test_dashboard_list_is_newest_first_and_per_tenant(self):
+        self.save("dbtest_a", 2, "callback")
+        self.save("dbtest_b", 1, None)                       # no summary: still listed
+        rows = asyncio.run(db.list_calls(TEST_TENANT))
+        self.assertEqual([r["id"] for r in rows], ["dbtest_b", "dbtest_a"])
+        self.assertEqual((rows[1]["phone"], rows[1]["shop_name"]), ("+911111111111", "Test Shop"))
+        self.assertEqual(rows[1]["extraction"]["disposition"], "callback")
+        self.assertEqual(len(asyncio.run(db.list_calls(TEST_TENANT, limit=1))), 1)
+        self.assertEqual(asyncio.run(db.list_calls("another_tenant")), [])
+
+    def test_dashboard_one_call_belongs_to_its_tenant(self):
+        self.save("dbtest_a", 1, "callback")
+        call = asyncio.run(db.get_call(TEST_TENANT, "dbtest_a"))
+        self.assertEqual(call["transcript"], [{"role": "assistant", "content": "नमस्ते सर"}])
+        self.assertEqual(call["config"]["pipeline"], "gemini_live")
+        self.assertIsNone(asyncio.run(db.get_call("another_tenant", "dbtest_a")))
+        self.assertIsNone(asyncio.run(db.get_call(TEST_TENANT, "nope")))
+
+    def test_price_list_due(self):
+        self.save("dbtest_1a", 5, "sample_requested", "+911111111101")     # asked twice: listed once, latest call
+        self.save("dbtest_1b", 3, "sample_requested", "+911111111101")
+        self.save("dbtest_1c", 1, "incomplete", "+911111111101")           # a cut call changes nothing
+        self.save("dbtest_2a", 5, "sample_requested", "+911111111102")     # said no / do not call later
+        self.save("dbtest_2b", 1, "dnc", "+911111111102")
+        self.save("dbtest_3a", 5, "not_interested", "+911111111103")       # said no first, asked later
+        self.save("dbtest_3b", 2, "sample_requested", "+911111111103")
+        self.save("dbtest_4a", 1, "callback", "+911111111104")             # never asked
+        self.assertEqual([r["id"] for r in asyncio.run(db.price_list_due(TEST_TENANT))], ["dbtest_3b", "dbtest_1b"])
+
+    def test_calls_missed_while_the_database_was_down_are_added_later(self):
+        import tempfile
+        from pathlib import Path
+
+        from vaani import store
+        now = time.time()
+        with tempfile.TemporaryDirectory() as folder:
+            def write(call_id, days_ago, saved, shop):
+                state = make_call(call_id, "s", now - 86400 * days_ago)
+                state.lead.shop_name = shop
+                if saved is not None:
+                    state.log("db_saved", ok=saved)
+                store.save_call(state, Path(folder))
+                return state
+            write("dbtest_old", 9, None, "Before the database")      # no db_saved event: not ours to import
+            write("dbtest_m1", 3, False, "Old name")
+            write("dbtest_m2", 2, False, "Old name")
+            self.assertTrue(asyncio.run(db.save_call(make_tenant(), write("dbtest_ok", 1, True, "New name"))))
+            (Path(folder) / "broken.json").write_text('"db_saved" {', encoding="utf-8")
+
+            with mock.patch.object(Tenant, "load", return_value=make_tenant()):
+                self.assertEqual(asyncio.run(db.save_missed_calls(Path(folder))), 2)
+                self.assertEqual(asyncio.run(db.save_missed_calls(Path(folder))), 0)     # nothing twice
+        rows = asyncio.run(db.list_calls(TEST_TENANT))
+        self.assertEqual([r["id"] for r in rows], ["dbtest_ok", "dbtest_m2", "dbtest_m1"])
+        self.assertEqual(rows[0]["shop_name"], "New name")           # an older call must not undo newer details
+        self.assertEqual(rows[2]["extraction"], {"summary": "s"})
+
+    def test_dashboard_reads_raise_when_the_database_is_down(self):
+        # Unlike the call path: the page must say "database down", not show an empty list.
+        with mock.patch.object(db, "settings", SimpleNamespace(database_url="postgresql://x:y@127.0.0.1:1/none")):
+            import psycopg
+            with self.assertRaises(psycopg.OperationalError):
+                asyncio.run(db.list_calls(TEST_TENANT))
 
 
 if __name__ == "__main__":

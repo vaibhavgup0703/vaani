@@ -25,7 +25,7 @@ import time
 from loguru import logger
 
 from vaani import phrases as fixed_lines
-from vaani import db, postcall, services, store
+from vaani import db, memory, postcall, services, store
 from vaani.prompt import compile_system_prompt, opening_line
 from vaani.settings import LANGUAGES, LIVE_MODEL_CHOICES, LIVE_VOICE_CHOICES, settings
 from vaani.tenant import CallState, Lead, Tenant
@@ -33,6 +33,8 @@ from vaani.tools import build_tools
 
 # Marks our own instructions to Gemini so they never show up as "the caller said".
 CONTROL = "[CALL CONTROL - not the customer]"
+# Longest we wait for the customer's earlier calls before starting without them.
+MEMORY_WAIT_S = 1.5
 
 
 def say_exactly(text: str, language: str = "hi-IN") -> str:
@@ -42,6 +44,23 @@ def say_exactly(text: str, language: str = "hi-IN") -> str:
         return f"{CONTROL} Say exactly this line, word for word, nothing before or after: {text}"
     return (f"{CONTROL} Say this line in {LANGUAGES[language]}, keeping its meaning and tone, "
             f"nothing before or after: {text}")
+
+
+async def _recall(tenant_id: str, phone: str) -> tuple[int, str | None]:
+    """(earlier calls found, note for the prompt). (0, None) for a new customer, or when the
+    database is off, slow or broken: the call then simply starts as a first call."""
+    if not db.enabled():
+        return 0, None
+    try:
+        rows = await asyncio.wait_for(db.customer_history(tenant_id, phone), MEMORY_WAIT_S)
+    except asyncio.TimeoutError:
+        logger.warning(f"customer memory: no answer from the database in {MEMORY_WAIT_S} s, starting without it")
+        return 0, None
+    try:
+        return len(rows), memory.memory_note(rows)
+    except Exception as e:  # odd data in an old record must not stop the call
+        logger.warning(f"customer memory: could not build the note: {type(e).__name__}: {e}")
+        return len(rows), None
 
 
 async def run_call(
@@ -86,13 +105,16 @@ async def run_call(
     language = lead.language
     if not live and language != "hi-IN":
         raise ValueError(f"the cascade pipeline speaks Hindi only, not {language}")
-    system_prompt = compile_system_prompt(tenant, lead, realtime=live)
     opening_text = opening_line(tenant, lead)
     # Non-Hindi caller (Gemini Live): translate the tenant's Hindi fixed lines once, so
     # they can be said word for word. exact=False: Hindi, or translation failed.
-    phrases, opening_text, exact = await fixed_lines.localize(
-        tenant.tenant_id, tenant.phrases, opening_text, language,
-        gender="Male" if tenant.agent.get("gender") == "male" else "Female")
+    # The customer's earlier calls are read at the same time, so memory adds no extra wait.
+    (phrases, opening_text, exact), (earlier_calls, note) = await asyncio.gather(
+        fixed_lines.localize(
+            tenant.tenant_id, tenant.phrases, opening_text, language,
+            gender="Male" if tenant.agent.get("gender") == "male" else "Female"),
+        _recall(tenant.tenant_id, lead.phone))
+    system_prompt = compile_system_prompt(tenant, lead, realtime=live, history=note)
 
     def instruction(text: str) -> str:
         """The Gemini instruction for a fixed line: word for word if it is already in the
@@ -316,6 +338,7 @@ async def run_call(
 
     state.started_at = state.started_at or time.time()
     state.log("config", **config)
+    state.log("memory", calls=earlier_calls, note=note)   # exactly what the agent was told
     if live and not turn_events:
         logger.warning("turns=gemini: the silence check is OFF for this call")
     try:

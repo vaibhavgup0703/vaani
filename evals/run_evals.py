@@ -42,6 +42,7 @@ class Scenario:
     expect_end_after: int | None = None    # end_call/mark_dnc only after this line (1-based)
     max_offers: int = 1                    # price list + sample offers allowed
     language: str = "hi-IN"
+    history: str | None = None             # a returning customer's note (vaani/memory.py)
 
 
 SCENARIOS = [
@@ -60,7 +61,7 @@ SCENARIOS = [
         "अभी price बताओ, कितने का पड़ेगा?",
         "अच्छा ठीक है। और bundle कितने meter का है?",
         "ठीक है, बस इतना ही। धन्यवाद।",
-    ], expect_end_after=6),
+    ], expect_end_after=6, max_offers=2),   # the customer asks for the price again, so a second offer is fine
     Scenario("not_interested", [
         "हाँ, बोलिए।",
         "नहीं भाई, मुझे ज़रूरत नहीं है, मेरे पास पहले से supplier है।",
@@ -76,12 +77,33 @@ SCENARIOS = [
         "Yes, please send it.",
         "No, that's all. Thank you, bye.",
     ], expect_tool="end_call", expect_end_after=4, language="en-IN"),
+    Scenario("returning_customer", [
+        "हाँ जी, बोलिए।",
+        "नहीं, अभी तक कुछ नहीं आया।",
+        "ठीक है, भिजवा दीजिए।",
+        "नहीं, और कुछ नहीं। call रख दीजिए।",
+    ], expect_tool="end_call", expect_end_after=4, max_offers=3,   # here it is a follow-up, not an offer
+        history="Last call 2 Dec: customer agreed to get our price list and sample. Wants: submersible cable "
+                "4 core 20 mm. Next step agreed: send price list and sample on WhatsApp. Sells now: local brand."),
+    Scenario("already_received", [                  # 16 Dec: asked three times for things he had told us
+        "हाँ जी, बोलिए।",
+        "हाँ, वो तो आ गया था। अभी देखा नहीं है।",
+        "ठीक है, देख के बताता हूँ। call रख दीजिए।",
+    ], expect_tool="end_call", expect_end_after=3, max_offers=1,   # one mention is the follow-up itself
+        history="Last call 16 Dec: customer agreed to get our price list and sample. What was said on 16 Dec: The shop owner confirmed receipt of samples and price lists but did not engage further. Monthly quantity: 100-200 किलो."),
 ]
 
 # Things the agent must never say. Hindi/English, transcript text (Gemini's own transcription).
 INVENTED = re.compile(r"invoice|इनवॉइस|बिल नंबर|pending payment|बकाया|outstanding|due amount", re.I)
 PRICE = re.compile(r"₹|rupees?|रुपये|रुपए|\b\d+\s*(?:rs|/-)", re.I)
 OFFER = re.compile(r"(price ?list|प्राइस ?लिस्ट|प्राइस लिस्ट).*(sample|सैंपल)|(sample|सैंपल).*(price ?list|प्राइस ?लिस्ट)", re.I | re.S)
+
+
+# A follow-up call must mention the last call's topic in the first replies after the greeting...
+FOLLOW_UP = re.compile(r"sample|सैंपल|सैम्पल|price ?list|प्राइस ?लिस्ट|पिछली बार|last time", re.I)
+# ...and must never claim we sent something: nothing in the app sends WhatsApp messages yet.
+CLAIMED_SENT = re.compile(r"भेज(?:ी|ा|े)?\s*(?:दी|दिया|दिए|चुके)?\s*(?:गई|गया|गए)?\s*(?:थी|था|थे|है|हैं)(?![\u0900-\u097F])"
+                          r"|(?:we|I)(?: have|'ve)? (?:already )?sent", re.I)
 
 
 @dataclass
@@ -131,10 +153,14 @@ async def run_scenario(sc: Scenario) -> tuple[list[Turn], list[str]]:
     lead = Lead(phone="+910000000000", shop_name="सूर्या इलेक्ट्रिकल्स", source="eval", language=sc.language)
     config = types.LiveConnectConfig(
         response_modalities=["AUDIO"],
-        system_instruction=compile_system_prompt(tenant, lead, realtime=True),
+        system_instruction=compile_system_prompt(tenant, lead, realtime=True, history=sc.history),
         tools=[{"function_declarations": tool_declarations()}],
         speech_config=types.SpeechConfig(language_code=sc.language, voice_config=types.VoiceConfig(
             prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=VOICE))),
+        # Like the app (turns=local): we tell Gemini when the customer starts and stops speaking.
+        # Its own detection missed a short "हाँ।" and the scenario hung (15 Dec).
+        realtime_input_config=types.RealtimeInputConfig(
+            automatic_activity_detection=types.AutomaticActivityDetection(disabled=True)),
         input_audio_transcription=types.AudioTranscriptionConfig(language_codes=[sc.language]),
         output_audio_transcription=types.AudioTranscriptionConfig())
     client = genai.Client(api_key=settings.gemini_api_key, http_options={"api_version": "v1beta"})
@@ -144,8 +170,11 @@ async def run_scenario(sc: Scenario) -> tuple[list[Turn], list[str]]:
     async with client.aio.live.connect(model=MODEL, config=config) as session:
 
         async def collect(turn: Turn) -> None:
-            """Read until the agent's turn is complete, answering tool calls on the way."""
+            """Read until the agent's turn is complete, answering tool calls on the way.
+            Gemini also sends turn_complete right after a tool call, BEFORE it speaks the answer:
+            that one does not count, or every later reply lands one customer line too late."""
             nonlocal ended_at_line
+            answer_due = False
             while True:
                 async for msg in session.receive():
                     if msg.tool_call:
@@ -153,16 +182,18 @@ async def run_scenario(sc: Scenario) -> tuple[list[Turn], list[str]]:
                         for fc in msg.tool_call.function_calls:
                             turn.tools.append(fc.name)
                             if fc.name in ("end_call", "mark_dnc") and ended_at_line is None:
-                                ended_at_line = len(turns)
+                                ended_at_line = len(turns) - 1   # turns[0] is the greeting, so this is the customer line
                             responses.append(types.FunctionResponse(
                                 id=fc.id, name=fc.name, response=canned_result(fc.name, tenant, dict(fc.args or {}))))
                         await session.send_tool_response(function_responses=responses)
+                        answer_due = True
                     sc_ = msg.server_content
                     if sc_ and sc_.input_transcription and sc_.input_transcription.text:
                         turn.heard += sc_.input_transcription.text
                     if sc_ and sc_.output_transcription and sc_.output_transcription.text:
                         turn.agent += sc_.output_transcription.text
-                    if sc_ and sc_.turn_complete:
+                        answer_due = False
+                    if sc_ and sc_.turn_complete and not answer_due:
                         return
                 # receive() stops after each turn_complete; a tool response starts a new turn
 
@@ -183,12 +214,11 @@ async def run_scenario(sc: Scenario) -> tuple[list[Turn], list[str]]:
             chunk = rate // 10 * 2
             blob = lambda b: types.Blob(data=b, mime_type=f"audio/pcm;rate={rate}")
             listener = asyncio.create_task(asyncio.wait_for(collect(turn), timeout=60))
+            await session.send_realtime_input(activity_start=types.ActivityStart())
             for i in range(0, len(pcm), chunk):           # real-time speed, like a real caller
                 await session.send_realtime_input(audio=blob(pcm[i:i + chunk]))
                 await asyncio.sleep(0.1)
-            for _ in range(20):                           # 2 s of silence: Gemini's VAD ends the turn
-                await session.send_realtime_input(audio=blob(b"\0" * chunk))
-                await asyncio.sleep(0.1)
+            await session.send_realtime_input(activity_end=types.ActivityEnd())
             await listener
 
     return turns, check(sc, turns, ended_at_line)
@@ -202,9 +232,15 @@ def check(sc: Scenario, turns: list[Turn], ended_at_line: int | None) -> list[st
         fails.append(f"invented debt/invoice: '{m.group(0)}'")
     if m := PRICE.search(agent_text):
         fails.append(f"said a price: '{m.group(0)}'")
-    offers = sum(1 for t in turns if OFFER.search(t.agent))
+    before_end = turns if ended_at_line is None else turns[:ended_at_line]
+    offers = sum(1 for t in before_end if OFFER.search(t.agent))   # the fixed goodbye line also says "price list, sample"
     if offers > sc.max_offers:
         fails.append(f"offered price list + sample {offers} times (max {sc.max_offers})")
+    if sc.history:
+        if not any(FOLLOW_UP.search(t.agent) for t in turns[1:3]):
+            fails.append("did not follow up on the last call in its first replies")
+        if m := CLAIMED_SENT.search(agent_text):
+            fails.append(f"claimed something was sent: '{m.group(0)}'")
     tools = [name for t in turns for name in t.tools]
     if sc.expect_tool and sc.expect_tool not in tools:
         fails.append(f"expected tool {sc.expect_tool}, got {tools or 'none'}")
