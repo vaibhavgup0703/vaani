@@ -19,6 +19,7 @@ SUMMARY_LIMIT = 120  # the one-sentence summary of the latest call
 MAX_ITEMS = 4        # products / brands kept after merging
 
 OUTCOMES = {
+    "order_requested": "wanted to place an order",
     "sample_requested": "agreed to get our price list and sample",
     "callback": "asked us to call back",
     "not_interested": "was not interested",

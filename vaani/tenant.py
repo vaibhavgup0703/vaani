@@ -28,6 +28,8 @@ class Tenant:
     agent: dict
     phrases: dict
     speech: dict = field(default_factory=dict)
+    profile: str = "dealer_sales"      # which prompt, tools and summary: vaani/profiles.py
+    phrases_by_language: dict = field(default_factory=dict)   # ready-made lines: {"en-IN": {same keys as phrases}}
 
     @classmethod
     def load(cls, tenant_id: str, base: Path | None = None) -> "Tenant":
@@ -45,6 +47,8 @@ class Tenant:
             agent=data["agent"],
             phrases=data["phrases"],
             speech=data.get("speech", {}),
+            profile=data.get("profile", "dealer_sales"),
+            phrases_by_language=data.get("phrases_by_language", {}),
         )
 
 

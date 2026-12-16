@@ -57,6 +57,12 @@ class BuildMemory(unittest.TestCase):
         self.assertIn("agreed to get our price list", note)
         self.assertIn("16 Dec: The shop owner confirmed receipt of samples and price lists", note)
 
+    def test_every_outcome_has_words(self):
+        from vaani.postcall import SCHEMA
+        never_spoke = {"voicemail", "wrong_person"}
+        self.assertEqual(set(SCHEMA["properties"]["disposition"]["enum"]) - never_spoke, set(memory.OUTCOMES))
+        self.assertIn("order", memory.memory_note([call(16, "order_requested")]))
+
     def test_a_call_where_nobody_spoke_is_not_the_latest_word(self):
         note = memory.memory_note([call(16, "incomplete", score=None, summary="The customer never spoke."),
                                    call(15, "callback", summary="Asked to call on Monday.")])

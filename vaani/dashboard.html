@@ -81,9 +81,9 @@
 <script nonce="__NONCE__">
 // Everything from a call is untrusted text: it only ever goes in through textContent.
 const $ = (id) => document.getElementById(id);
-const OUTCOMES = { sample_requested: 'Wants price list / sample', callback: 'Call back', not_interested: 'Not interested',
+const OUTCOMES = { order_requested: 'Wants to order', sample_requested: 'Wants price list / sample', callback: 'Call back', not_interested: 'Not interested',
   wrong_person: 'Wrong person', voicemail: 'Voicemail', dnc: 'Do not call', incomplete: 'Cut short', none: 'No summary' };
-const FIELDS = { next_step: 'Next step', products_of_interest: 'Wants', brands_sold: 'Sells now', current_supplier: 'Buys from',
+const FIELDS = { followup_reason: 'Needs a person', next_step: 'Next step', products_of_interest: 'Wants', brands_sold: 'Sells now', current_supplier: 'Buys from',
   monthly_volume: 'Monthly quantity', business_type: 'Business', coverage_area: 'Area', private_label_notes: 'Own brand',
   objections: 'Concerns', alt_contact: 'Other contact' };
 let calls = [], askedFor = 0;
@@ -135,7 +135,7 @@ function render() {
   $('rows').replaceChildren(...list.map(c => {
     const tr = el('tr'), score = c.extraction?.score, time = el('td', when(c.started_at), 'nowrap'), outcome = el('td', OUTCOMES[outcomeOf(c)] || outcomeOf(c));
     if (length(c)) time.append(el('div', length(c), 'muted'));
-    if (c.extraction?.human_followup_needed) outcome.append(el('div', 'Needs a person', 'hot'));
+    if (c.extraction?.human_followup_needed) outcome.append(el('div', 'Needs a person' + (c.extraction.followup_reason ? ': ' + c.extraction.followup_reason : ''), 'hot'));
     tr.append(time, shopCell(c), outcome, el('td', score || '', ['hot', 'warm', 'cold'].includes(score) ? score : ''), el('td', c.extraction?.summary || '', 'summary'));
     return tr;
   }));

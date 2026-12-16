@@ -1,0 +1,237 @@
+[
+ {
+  "title": "First call to a new shop",
+  "about": "Vaani introduces the factory, finds out what the shop sells and offers a sample.",
+  "language": "Hindi",
+  "result": "Asked for a sample",
+  "file": "new-shop.mp3",
+  "transcript": [
+   {
+    "speaker": "agent",
+    "text": "नमस्ते! मैं वाणी बोल रही हूँ, Demo Cables इंदौर से, एक AI assistant। क्या मेरी बात दुकान के मालिक से हो रही है?",
+    "en": "Hello! I'm Vaani from Demo Cables, Indore, an AI assistant. Am I speaking with the shop owner?",
+    "start": 0.0,
+    "end": 7.62
+   },
+   {
+    "speaker": "customer",
+    "text": "हाँ जी, बोलिए।",
+    "en": "Yes, go ahead.",
+    "start": 8.32,
+    "end": 9.42
+   },
+   {
+    "speaker": "agent",
+    "text": "सर, हम Demo Cables इंदौर से वायर और केबल बनाते हैं, हमारी खुद की फैक्ट्री है। आप किस तरह के केबल्स में डील करते हैं?",
+    "en": "Sir, we make wires and cables in our own factory in Indore. What kind of cables do you deal in?",
+    "start": 10.08,
+    "end": 17.04
+   },
+   {
+    "speaker": "customer",
+    "text": "मैं submersible cable रखता हूँ।",
+    "en": "I keep submersible cable.",
+    "start": 17.7,
+    "end": 19.61
+   },
+   {
+    "speaker": "agent",
+    "text": "बहुत बढ़िया सर। सबमर्सिबल केबल्स में आप कौन से साइज़ के केबल्स ज़्यादा बेचते हैं?",
+    "en": "Very good, sir. Which sizes of submersible cable sell most at your shop?",
+    "start": 20.25,
+    "end": 24.84
+   },
+   {
+    "speaker": "customer",
+    "text": "चार core बीस mm ज़्यादा चलता है।",
+    "en": "Four core, 20 mm sells more.",
+    "start": 25.48,
+    "end": 27.53
+   },
+   {
+    "speaker": "agent",
+    "text": "सर, हम फोर कोर बीस mm के सबमर्सिबल केबल्स अपनी फैक्ट्री में ही बहुत अच्छी क्वालिटी में बनाते हैं और हमारे रेट्स बहुत कॉम्पिटिटिव हैं। क्या मैं हमारी प्राइस लिस्ट और एक फ्री सैंपल आपके WhatsApp पर शेयर करूँ?",
+    "en": "We make four core 20 mm submersible cable in our own factory, with very good quality and competitive rates. Shall I share our price list and a free sample on your WhatsApp?",
+    "start": 28.19,
+    "end": 40.13,
+    "event": {
+     "text": "Checked the size list",
+     "kind": "tool"
+    }
+   },
+   {
+    "speaker": "customer",
+    "text": "हाँ, भेज दीजिए।",
+    "en": "Yes, send it.",
+    "start": 40.79,
+    "end": 42.26
+   },
+   {
+    "speaker": "agent",
+    "text": "ठीक है सर, मैं प्राइस लिस्ट और फ्री sample आपके WhatsApp पर भेज देती हूँ। क्या आपको हमारे बारे में कुछ और जानना है, या मैं कॉल खत्म करूँ?",
+    "en": "All right sir, I'll send the price list and free sample on your WhatsApp. Would you like to know anything else, or shall I end the call?",
+    "start": 42.89,
+    "end": 50.45
+   },
+   {
+    "speaker": "customer",
+    "text": "नहीं, बस इतना ही। धन्यवाद।",
+    "en": "No, that's all. Thank you.",
+    "start": 51.14,
+    "end": 52.97
+   },
+   {
+    "speaker": "agent",
+    "text": "बहुत अच्छा, price list और sample WhatsApp पर तय कर लेंगे। आपका समय देने के लिए धन्यवाद, नमस्ते!",
+    "en": "Very good, we'll settle the price list and sample on WhatsApp. Thank you for your time, goodbye!",
+    "start": 53.63,
+    "end": 59.62,
+    "event": {
+     "text": "Asked for a sample",
+     "kind": "sample"
+    }
+   }
+  ],
+  "levels": "sysdrtd10euolnzuwkjhe06ktxcvtr9fnvnja11nt4nzqslhda94110bvstvplphnfsrnphyxooj1000000ptkf107tttl1000001nznmqqxssjzwpalozvqhrstwodqxjfedlajuvgoaqgn4dc5231hz5sfvukfszrtjkrhij3000000qxkmnscgxgmkso3ste7000000cnomorrbk8342iztxurqnnwtvo1wukowxghztnoknsibfb0000002uziitfod9qlqtx5m6rbb2000001kvzjmj3pzsfzueqrcjnhfgneokszctqwfqiojk7kuskonqfomxmkkniehg523svqwrpwkdqtbqjhglc61225vwpqrtktylotqsv5krslpumfqvfrbuftgok4000001vp710000ozjnde4000001ynski622eyaxsmhjtnapqsdqr5owiodvcodpedc2341rznkptzvzrnplzuppjka0avuppvfimgkc000000mzrtglnse2000asrlg9000000bzunno820jzzmiplotqdzpvps9sesaffac221toqymsnuohkuljmn67sld8e1000000",
+  "kind": "sample",
+  "seconds": 60.3
+ },
+ {
+  "title": "Calling the same shop again",
+  "about": "Vaani remembers the sample it offered last time. The owner wants to order, so the team is told to call.",
+  "language": "Hindi",
+  "result": "Wants to order",
+  "file": "follow-up.mp3",
+  "transcript": [
+   {
+    "speaker": "agent",
+    "text": "नमस्ते! मैं वाणी बोल रही हूँ, Demo Cables इंदौर से, एक AI assistant। क्या मेरी बात दुकान के मालिक से हो रही है?",
+    "en": "Hello! I'm Vaani from Demo Cables, Indore, an AI assistant. Am I speaking with the shop owner?",
+    "start": 0.0,
+    "end": 7.93
+   },
+   {
+    "speaker": "customer",
+    "text": "हाँ जी, बोलिए।",
+    "en": "Yes, go ahead.",
+    "start": 8.61,
+    "end": 9.5
+   },
+   {
+    "speaker": "agent",
+    "text": "सर, लास्ट कॉल पर हमारी बात हुई थी और आपने प्राइस लिस्ट और सैंपल के लिए कहा था ढाई mm हाउस वायर के लिए। क्या आपको ये सब मिल गया था?",
+    "en": "Sir, we spoke on the last call and you asked for the price list and a sample of 2.5 mm house wire. Did you get them?",
+    "start": 10.11,
+    "end": 18.5,
+    "event": {
+     "text": "Remembered the last call",
+     "kind": "tool"
+    }
+   },
+   {
+    "speaker": "customer",
+    "text": "हाँ, sample मिल गया। quality अच्छी है।",
+    "en": "Yes, I got the sample. The quality is good.",
+    "start": 19.15,
+    "end": 21.18
+   },
+   {
+    "speaker": "agent",
+    "text": "बहुत बढ़िया सर! क्या आप हमारे बारे में कुछ और जानना चाहते हैं, या फिर मैं कॉल एंड करूँ?",
+    "en": "Very good, sir! Would you like to know anything else about us, or shall I end the call?",
+    "start": 21.84,
+    "end": 27.0
+   },
+   {
+    "speaker": "customer",
+    "text": "मुझे ढाई mm house wire का order देना है, नब्बे मीटर वाला।",
+    "en": "I want to order 2.5 mm house wire, the 90 metre one.",
+    "start": 27.68,
+    "end": 31.18
+   },
+   {
+    "speaker": "agent",
+    "text": "सर, आप ऑर्डर देना चाहते हैं। हमारी टीम आपको जल्द ही कॉल बैक करेगी। क्या कोई और जानकारी चाहिए, या कॉल एंड करूँ?",
+    "en": "Sir, you want to place an order. Our team will call you back soon. Do you need anything else, or shall I end the call?",
+    "start": 31.84,
+    "end": 39.33,
+    "event": {
+     "text": "Told the team to call",
+     "kind": "tool"
+    }
+   },
+   {
+    "speaker": "customer",
+    "text": "नहीं, बस। धन्यवाद।",
+    "en": "No, that's all. Thank you.",
+    "start": 39.98,
+    "end": 41.71
+   },
+   {
+    "speaker": "agent",
+    "text": "आपका समय देने के लिए धन्यवाद, नमस्ते!",
+    "en": "Thank you for your time, goodbye!",
+    "start": 42.35,
+    "end": 44.74,
+    "event": {
+     "text": "Wants to order",
+     "kind": "order"
+    }
+   }
+  ],
+  "levels": "fstobzr7001oovszzxrkce04kwscumrjeyrlf6111kd7zsprjfc8101110irosouhznsclmkfsnklgd2000000uni21stl8000000puyw4110gyrikzgsnrpnq6oifd122izwjjouvinivroimenqhigdhfortqkomarkadb00110os4wzwntevae0000005zm8kwjtqtlh7uolm6plb0000006oqx9zqvhk81231dzkhotjtkibjizoqkmjpegc11pmkoomzyukr70000007rwqkwqrlwmaxpbzmokmqh9000qkvkgqlqf5000000jstm400vq4prwmqhljeb4131owrqolp6njxwvhxlr5hj9a0111aqizyvnoiqqnqhe07sfxtojm71000006vtiq53000004qurpc000000dw5uprxsweopfmlhc20msrnc1000000",
+  "kind": "order",
+  "seconds": 45.4
+ },
+ {
+  "title": "\"Please don't call me again\"",
+  "about": "Vaani stops selling at once, apologises and marks the number so it is never called again.",
+  "language": "Tamil",
+  "result": "Do not call",
+  "file": "do-not-call.mp3",
+  "transcript": [
+   {
+    "speaker": "agent",
+    "text": "வணக்கம்! நான் வாணி, இந்தூர் Demo Cables-ல இருந்து பேசுற ஒரு AI assistant. கடை ஓனர் கிட்ட பேசலாமா?",
+    "en": "Hello! I'm Vaani, an AI assistant calling from Demo Cables, Indore. May I speak with the shop owner?",
+    "start": 0.0,
+    "end": 7.46
+   },
+   {
+    "speaker": "customer",
+    "text": "ஆமா, சொல்லுங்க.",
+    "en": "Yes, tell me.",
+    "start": 8.14,
+    "end": 9.39
+   },
+   {
+    "speaker": "agent",
+    "text": "வணக்கம்ங்க. நான் இந்தூர்ல இருக்குற Demo Cables-ல இருந்து பேசுறேன். நாங்க தரமான house wire, submersible மற்றும் armoured cables தயாரிக்கிறோம். உங்க கடையில எந்தெந்த கேபிள்ஸ் அதிகமா விக்குதுன்னு சொல்ல முடியுமா?",
+    "en": "I'm calling from Demo Cables in Indore. We make good quality house wire, submersible and armoured cables. Which cables sell most in your shop?",
+    "start": 10.05,
+    "end": 23.92
+   },
+   {
+    "speaker": "customer",
+    "text": "எனக்கு வேண்டாம். இனிமே எனக்கு call பண்ணாதீங்க.",
+    "en": "I don't want it. Don't call me again.",
+    "start": 24.61,
+    "end": 27.42
+   },
+   {
+    "speaker": "agent",
+    "text": "மன்னிக்கணும், இனிமே உங்களுக்கு call வராது. நன்றி, வணக்கம்!",
+    "en": "Sorry, you won't get a call from now on. Thank you, goodbye!",
+    "start": 28.07,
+    "end": 31.79,
+    "event": {
+     "text": "Do not call",
+     "kind": "dnc"
+    }
+   }
+  ],
+  "levels": "kxo9d11101stwolep105zyyogyzpjsulhqnnjldqgnxlksrsjukdc512110ewuwrpbhnkqgjhm3000000pyqd1006trom90000009pulnhj511110rvo6wzzuzvgtqerrwcspshujtnpfd111108vtsx5psvtxrgnymcytyq6fnqcrsonzon8mi4psztitpujorj6i222322mztavwsukrqunlhwupiqnpulgjmlkmjgghg1000000uxcmkie6003uuvqpbelzkiprkhdf1000006npnjhe125uzzsnynivzmpnb502kpelp04ke6c0000000",
+  "kind": "dnc",
+  "seconds": 32.4
+ }
+]

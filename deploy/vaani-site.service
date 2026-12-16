@@ -1,0 +1,29 @@
+# systemd: starts the website with the server and restarts it if it crashes.
+[Unit]
+Description=Vaani website (run_site.py)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=vaani
+WorkingDirectory=/opt/vaani
+# Read by systemd as root, so the website's own user cannot open the file with the keys.
+EnvironmentFile=/etc/vaani.env
+Environment=PYTHONUTF8=1
+ExecStart=/opt/vaani/.venv/bin/python run_site.py
+Restart=always
+RestartSec=3
+# Let a running call finish its summary before a restart.
+TimeoutStopSec=20
+
+# If the website is ever broken into: no root, nothing else on the server can be changed.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ReadWritePaths=/opt/vaani/data
+MemoryMax=4G
+
+[Install]
+WantedBy=multi-user.target

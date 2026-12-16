@@ -155,7 +155,13 @@ def build_gemini_live(model: str, voice: str, turns: str, language: str = "hi-IN
 
         async def _connection_task_handler(self, config):
             config.input_audio_transcription = AudioTranscriptionConfig(language_codes=[language])
-            return await super()._connection_task_handler(config)
+            try:
+                return await super()._connection_task_handler(config)
+            except Exception as e:
+                # Refused while connecting (quota used up, bad key). Pipecat 1.10 only logs this, and
+                # the caller then hears silence until the time limit (213 s in a test, 16 Dec).
+                if not self._disconnecting:
+                    await self.push_error(error_msg=f"Gemini refused the connection: {e}", exception=e)
 
         # Has a Gemini session been opened with our prompt and tools yet?
         _prompt_session_opened = False

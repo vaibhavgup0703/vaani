@@ -97,6 +97,14 @@ number and NDNC scrubbing first -- don't remove the allowlist before then.
 Plivo vs. 16kHz on WebRTC (re-check STT accuracy); network jitter differs
 (re-tune `VAD_STOP_SECS`); voicemail/AMD and DTMF have no WebRTC equivalent.
 
+## The public website ("Try Vaani")
+
+    python run_site.py        # http://localhost:7870
+
+A separate server for strangers: it runs only the tenant `vaani` (`tenants/vaani`, `vaani/demo.py`), needs no
+phone number or login, and limits calls per visitor and per day. Never put `run_webrtc.py` or `server.py` on the
+internet: they have no such limits. Putting it online: [deploy/README.md](deploy/README.md).
+
 ## Layout
 
 ```

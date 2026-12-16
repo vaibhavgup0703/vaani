@@ -47,6 +47,8 @@ def truth_disposition(events: list[dict]) -> str | None:
             return "dnc"
     for e in reversed(events):
         if e.get("kind") == "end_call" and e.get("outcome"):
+            if e["outcome"] == "not_interested" and any(x.get("kind") == "flag_human" for x in events):
+                return None          # the agent contradicted itself (the order of 16 Dec)
             return e["outcome"]
     return None
 

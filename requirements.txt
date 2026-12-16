@@ -3,6 +3,7 @@
 # requirement for run_webrtc.py. cartesia/deepgram extras are optional --
 # only needed if you set TTS_PROVIDER=cartesia or STT_PROVIDER=deepgram.
 pipecat-ai[sarvam,openai,silero,websocket,webrtc,cartesia]==1.10.0
+google-genai==3.6.1   # Gemini Live; was installed by hand and missing here
 fastapi
 uvicorn[standard]
 python-dotenv

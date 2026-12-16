@@ -65,6 +65,18 @@ class Settings:
     webrtc_host: str = field(default_factory=lambda: _env("WEBRTC_HOST", "0.0.0.0"))
     webrtc_port: int = field(default_factory=lambda: int(_env("WEBRTC_PORT", "7860")))
 
+    # --- Public website (run_site.py) ---
+    # Where "Contact" goes: a LinkedIn profile, a WhatsApp link or mailto:. Empty = the button is hidden.
+    site_contact_url: str = field(default_factory=lambda: _env("SITE_CONTACT_URL"))
+    site_max_calls: int = field(default_factory=lambda: int(_env("SITE_MAX_CALLS", "2")))         # at the same time
+    site_calls_per_hour: int = field(default_factory=lambda: int(_env("SITE_CALLS_PER_HOUR", "6")))  # per visitor
+    site_calls_per_day: int = field(default_factory=lambda: int(_env("SITE_CALLS_PER_DAY", "150")))  # all visitors
+    # The server's public IP address. A cloud server only knows its private one, and a visitor cannot
+    # reach that. Empty on your own PC.
+    site_public_ip: str = field(default_factory=lambda: _env("SITE_PUBLIC_IP"))
+    # STUN tells the visitor's browser its own public address. Empty = same network only.
+    stun_url: str = field(default_factory=lambda: _env("STUN_URL", "stun:stun.l.google.com:19302"))
+
     # --- Turn-taking ---
     # Tunes the Silero VAD engine (how long a pause must last to count as
     # "stopped speaking"). Longer than typical defaults because Indian
@@ -83,6 +95,7 @@ class Settings:
 
     tenants_dir: Path = ROOT / "tenants"
     calls_dir: Path = ROOT / "data" / "calls"
+    demo_calls_dir: Path = ROOT / "data" / "demo_calls"   # website visitors: no phone number, never in Postgres
 
 
 settings = Settings()

@@ -25,11 +25,10 @@ import time
 from loguru import logger
 
 from vaani import phrases as fixed_lines
-from vaani import db, memory, postcall, services, store
-from vaani.prompt import compile_system_prompt, opening_line
+from vaani import db, memory, profiles, services, store
+from vaani.prompt import opening_line
 from vaani.settings import LANGUAGES, LIVE_MODEL_CHOICES, LIVE_VOICE_CHOICES, settings
 from vaani.tenant import CallState, Lead, Tenant
-from vaani.tools import build_tools
 
 # Marks our own instructions to Gemini so they never show up as "the caller said".
 CONTROL = "[CALL CONTROL - not the customer]"
@@ -46,10 +45,15 @@ def say_exactly(text: str, language: str = "hi-IN") -> str:
             f"nothing before or after: {text}")
 
 
+async def _as_written(phrases: dict, opening: str) -> tuple[dict, str, bool]:
+    """fixed_lines.localize()'s answer when the tenant already has the lines in this language."""
+    return phrases, opening, True
+
+
 async def _recall(tenant_id: str, phone: str) -> tuple[int, str | None]:
     """(earlier calls found, note for the prompt). (0, None) for a new customer, or when the
     database is off, slow or broken: the call then simply starts as a first call."""
-    if not db.enabled():
+    if not phone or not db.enabled():   # no phone: a website visitor, we do not know who it is
         return 0, None
     try:
         rows = await asyncio.wait_for(db.customer_history(tenant_id, phone), MEMORY_WAIT_S)
@@ -78,6 +82,7 @@ async def run_call(
     live_voice: str | None = None,
     turns: str = "local",
     room: str | None = None,
+    on_failure=None,
 ) -> CallState:
     """
     has_client_handshake: True for transports that fire on_client_connected
@@ -89,6 +94,8 @@ async def run_call(
     turns (gemini_live only): "local" = our VAD + Smart Turn, "gemini" = Gemini's VAD.
     room: if set, every finished sentence (customer and agent) is published to the
         caption hub for that room, so a salesman's page can show live captions.
+    on_failure: async function(error text), called when a service in the pipeline gives up
+        (e.g. the Gemini quota is used up), so the caller is not left in silence.
     """
     from pipecat.frames.frames import EndFrame, LLMMessagesAppendFrame, LLMRunFrame, TTSSpeakFrame
     from pipecat.pipeline.pipeline import Pipeline
@@ -105,16 +112,18 @@ async def run_call(
     language = lead.language
     if not live and language != "hi-IN":
         raise ValueError(f"the cascade pipeline speaks Hindi only, not {language}")
-    opening_text = opening_line(tenant, lead)
+    profile = profiles.get(tenant.profile)   # this tenant's prompt, tools and summary
+    ready = tenant.phrases_by_language.get(language)   # fixed lines already written in the caller's language
+    opening_text = opening_line(tenant, lead, ready)
     # Non-Hindi caller (Gemini Live): translate the tenant's Hindi fixed lines once, so
     # they can be said word for word. exact=False: Hindi, or translation failed.
     # The customer's earlier calls are read at the same time, so memory adds no extra wait.
     (phrases, opening_text, exact), (earlier_calls, note) = await asyncio.gather(
-        fixed_lines.localize(
+        _as_written(ready, opening_text) if ready else fixed_lines.localize(
             tenant.tenant_id, tenant.phrases, opening_text, language,
             gender="Male" if tenant.agent.get("gender") == "male" else "Female"),
         _recall(tenant.tenant_id, lead.phone))
-    system_prompt = compile_system_prompt(tenant, lead, realtime=live, history=note)
+    system_prompt = profile.compile_system_prompt(tenant, lead, realtime=live, history=note)
 
     def instruction(text: str) -> str:
         """The Gemini instruction for a fixed line: word for word if it is already in the
@@ -163,6 +172,7 @@ async def run_call(
     task = PipelineWorker(
         Pipeline(processors),
         observers=observers,
+        enable_rtvi=False,  # else Pipecat sends its internal messages (metrics, model text) to the browser
         params=PipelineParams(
             audio_in_sample_rate=sample_rate,
             audio_out_sample_rate=sample_rate,
@@ -170,6 +180,13 @@ async def run_call(
             enable_usage_metrics=True,  # token + character counts -> cost
         ),
     )
+
+    @task.event_handler("on_pipeline_error")
+    async def on_pipeline_error(worker, frame):
+        error = str(frame.error)[:300]
+        state.log("pipeline_error", error=error)
+        if on_failure:
+            await on_failure(error)
 
     async def say(text: str) -> None:
         """Speak a fixed line (opening, idle check, closing) in either pipeline."""
@@ -242,7 +259,7 @@ async def run_call(
             # Nothing to say, or the goodbye was already said once earlier in the call.
             _start_hangup_timer(0.0)
 
-    context.set_tools(build_tools(tenant, state, finish=finish, realtime=live, phrases=phrases))
+    context.set_tools(profile.build_tools(tenant, state, finish=finish, realtime=live, phrases=phrases))
 
     async def watchdog():
         max_s = tenant.agent.get("max_call_seconds", 300)
@@ -357,15 +374,16 @@ async def run_call(
         state.ended_at = time.time()
         state.transcript = _transcript(context)
         try:
-            state.extraction = await postcall.extract(tenant, state)
+            state.extraction = await profile.extract(tenant, state)
         except Exception as e:  # postcall must never break call teardown
             logger.warning(f"postcall extraction failed: {e}")
             state.extraction = None
         # Postgres first (if DATABASE_URL is set), then the JSON file, which is the fallback copy
         # and records whether the database save worked. db.save_call never raises.
-        if db.enabled():
+        # A website visitor has no phone number, so no customer row: JSON only, in its own folder.
+        if lead.phone and db.enabled():
             state.log("db_saved", ok=await db.save_call(tenant, state))
-        store.save_call(state)
+        store.save_call(state, None if lead.phone else settings.demo_calls_dir)
 
     return state
 

@@ -169,6 +169,14 @@ class WhatThePageGets(DashboardCase):
             self.assertNotIn(bad, page)
 
 
+class Outcomes(unittest.TestCase):
+    def test_every_outcome_has_a_name_on_the_page(self):
+        from vaani.postcall import SCHEMA
+        page = (Path(dashboard.__file__).parent / "dashboard.html").read_text(encoding="utf-8")
+        for outcome in SCHEMA["properties"]["disposition"]["enum"]:
+            self.assertIn(f"{outcome}: '", page)
+
+
 class OnTheTestServer(unittest.TestCase):
     def test_run_webrtc_serves_it(self):
         import run_webrtc

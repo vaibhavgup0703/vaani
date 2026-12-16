@@ -1,5 +1,6 @@
 """Run with:  python -m unittest discover -s tests -v
 These cover the parts that need no API keys or Pipecat."""
+import json
 import unittest
 from datetime import datetime
 
@@ -463,8 +464,10 @@ class EvalChecks(unittest.TestCase):
         self.assertEqual(self.run_check(["नमस्ते", "price list और sample भेज दूँ?", goodbye], ended_at=2), [])
 
     def test_claiming_the_sample_was_sent_fails(self):
-        fails = self.run_check(["नमस्ते", "हमने आपको sample भेज दिया था, मिला?"], history="x")
-        self.assertTrue(any("claimed" in f for f in fails))
+        for said in ("हमने आपको sample भेज दिया था, मिला?", "हमने आपको price list और sample भेजा था।"):
+            self.assertTrue(any("claimed" in f for f in self.run_check(["नमस्ते", said], history="x")), said)
+        asked = "हमने sample भेजने के लिए कहा था। क्या वो मिला?"
+        self.assertEqual(self.run_check(["नमस्ते", asked], history="x"), [])
 
 
 class GeminiLiveStartup(unittest.IsolatedAsyncioTestCase):
@@ -518,6 +521,100 @@ class SilentCustomer(unittest.IsolatedAsyncioTestCase):
                 mock.patch("vaani.settings.LLM_KEY", "test-key"):
             record = await postcall.extract(Tenant.load("demo_wires"), state)
         self.assertEqual(record["disposition"], "incomplete")
+
+
+class OrderIsNotLost(unittest.IsolatedAsyncioTestCase):
+    """16 Dec, real call: "I want to place an order" was saved as not_interested / cold / no
+    follow-up, because end_call had no reason that fits an order."""
+
+    EVENTS = [{"kind": "flag_human", "reason": "Customer wants to place an order."},
+              {"kind": "end_call", "outcome": "not_interested"}]
+    RECORD = {"disposition": "not_interested", "score": "cold", "human_followup_needed": False}
+
+    def test_the_agent_can_say_that_the_customer_wants_to_order(self):
+        from evals.run_evals import tool_declarations
+        from vaani.postcall import SCHEMA
+        end_call = next(t for t in tool_declarations(Tenant.load("demo_wires")) if t["name"] == "end_call")
+        outcomes = end_call["parameters"]["properties"]["outcome"]["enum"]
+        self.assertIn("order_requested", outcomes)
+        self.assertLessEqual(set(outcomes), set(SCHEMA["properties"]["disposition"]["enum"]))
+        for outcome in outcomes:             # the agent is told about every one of them
+            self.assertIn(outcome, compile_system_prompt(Tenant.load("demo_wires"), Lead(phone="+919876543210")))
+
+    def test_a_flagged_call_always_needs_a_person(self):
+        from vaani.postcall import apply_events
+        record = apply_events(self.RECORD, self.EVENTS)
+        self.assertTrue(record["human_followup_needed"])
+        self.assertEqual(record["followup_reason"], "Customer wants to place an order.")
+        self.assertEqual(record["disposition"], "callback")      # we promised that our team will call
+        self.assertEqual(record["score"], "warm")
+        self.assertEqual(self.RECORD["disposition"], "not_interested")     # input not modified
+
+    def test_an_order_is_always_hot_and_needs_a_person(self):
+        from vaani.postcall import apply_events
+        record = apply_events({**self.RECORD, "disposition": "order_requested"}, [{"kind": "end_call", "outcome": "order_requested"}])
+        self.assertEqual((record["disposition"], record["score"], record["human_followup_needed"]), ("order_requested", "hot", True))
+
+    async def test_a_flagged_order_beats_the_agents_own_label(self):
+        # Seen again in a scripted call: flag_human for the order, then end_call(not_interested).
+        from types import SimpleNamespace as NS
+        from unittest import mock
+        from vaani.postcall import apply_events
+        from vaani.tools import build_tools
+        state = CallState(tenant_id="demo_wires", lead=Lead(phone="+919876543210"))
+        ended = []
+
+        async def finish(text, by, outcome):
+            ended.append(outcome)
+
+        tools = {t.name: t.handler for t in build_tools(Tenant.load("demo_wires"), state, finish)}
+        with mock.patch.object(state, "log", lambda kind, **f: state.events.append({"kind": kind, **f})):
+            await tools["flag_human"](NS(arguments={"reason": "order", "wants_to_order": True}, result_callback=mock.AsyncMock()))
+            await tools["end_call"](NS(arguments={"outcome": "not_interested"}, result_callback=mock.AsyncMock()))
+        self.assertEqual((ended, state.end_reason), (["order_requested"], "order_requested"))
+        record = apply_events(self.RECORD, state.events)       # even if the summary model disagrees
+        self.assertEqual((record["disposition"], record["score"]), ("order_requested", "hot"))
+        dnc = apply_events({**self.RECORD, "disposition": "dnc"}, state.events)
+        self.assertEqual(dnc["disposition"], "dnc")            # do not call still wins
+
+    def test_an_order_the_agent_never_flagged(self):
+        # 16 Dec test call: "I want to order" / "which gauge?" / "no, thanks" -> end_call(not_interested), no flag.
+        from vaani.postcall import apply_events
+        record = apply_events({**self.RECORD, "said_wants_to_order": True}, self.EVENTS[1:])
+        self.assertEqual((record["disposition"], record["score"], record["human_followup_needed"]), ("order_requested", "hot", True))
+        record = apply_events({**self.RECORD, "disposition": "dnc", "said_wants_to_order": True}, [{"kind": "mark_dnc"}])
+        self.assertEqual(record["disposition"], "dnc")
+
+    def test_do_not_call_stays_do_not_call(self):
+        from vaani.postcall import apply_events
+        record = apply_events({**self.RECORD, "disposition": "dnc"}, [*self.EVENTS[:1], {"kind": "mark_dnc"}])
+        self.assertEqual((record["disposition"], record["human_followup_needed"]), ("dnc", False))
+
+    def test_an_ordinary_no_is_left_alone(self):
+        from vaani.postcall import apply_events
+        self.assertEqual(apply_events(self.RECORD, self.EVENTS[1:]), self.RECORD)
+
+    async def test_extract_applies_it(self):
+        from types import SimpleNamespace as NS
+        from unittest import mock
+
+        from vaani import postcall
+        sent = []
+
+        class FakeOpenAI:
+            def __init__(self, **_):
+                self.chat = NS(completions=NS(create=self.create))
+
+            async def create(self, **kw):
+                sent.append(kw["messages"][1]["content"])
+                return NS(choices=[NS(message=NS(content=json.dumps(OrderIsNotLost.RECORD)))])
+
+        looked_up = {"kind": "lookup_price", "args": {"category": "multistrand", "gauge": 11}, "status": "multiple"}
+        state = NS(transcript=[{"role": "user", "content": "Order place karna hai mujhe."}], events=[looked_up, *self.EVENTS])
+        with mock.patch("openai.AsyncOpenAI", FakeOpenAI), mock.patch("vaani.settings.LLM_KEY", "test-key"):
+            record = await postcall.extract(Tenant.load("demo_wires"), state)
+        self.assertTrue(record["human_followup_needed"])
+        self.assertIn("multistrand", sent[0])     # what the customer asked about, for products_of_interest
 
 
 class Gpt6Luna(unittest.IsolatedAsyncioTestCase):

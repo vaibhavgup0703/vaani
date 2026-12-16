@@ -27,6 +27,11 @@ from vaani.settings import ROOT
 FinishFn = Callable[[str, str, str], Awaitable[None]]  # (text, ended_by, reason) -> None
 
 
+def wants_to_order(events: list[dict]) -> bool:
+    """The agent flagged an order. From then on the call is an order, whatever end_call says (16 Dec)."""
+    return any(e.get("kind") == "flag_human" and e.get("wants_to_order") for e in events)
+
+
 def build_tools(tenant: Tenant, state: CallState, finish: FinishFn, realtime: bool = False,
                 phrases: dict | None = None) -> list:
     """Returns a list of FunctionSchema objects, ready to pass straight into
@@ -86,7 +91,9 @@ def build_tools(tenant: Tenant, state: CallState, finish: FinishFn, realtime: bo
         )
 
     async def end_call(params: FunctionCallParams) -> None:
-        outcome = params.arguments.get("outcome", "not_interested")
+        outcome = params.arguments.get("outcome", "callback")   # if missing: a person looks at it
+        if wants_to_order(state.events):      # decided when they said it, not by the last sentence
+            outcome = "order_requested"
         state.log("end_call", outcome=outcome)
         state.ended_by = "agent_end_call"
         state.end_reason = outcome
@@ -104,7 +111,7 @@ def build_tools(tenant: Tenant, state: CallState, finish: FinishFn, realtime: bo
     async def flag_human(params: FunctionCallParams) -> None:
         reason = params.arguments.get("reason", "")
         state.human_followup = True
-        state.log("flag_human", reason=reason)
+        state.log("flag_human", reason=reason, wants_to_order=params.arguments.get("wants_to_order") is True)
         # Does NOT end the call -- the agent keeps talking after flagging.
         await params.result_callback({"ok": True})
 
@@ -116,13 +123,15 @@ def build_tools(tenant: Tenant, state: CallState, finish: FinishFn, realtime: bo
                 "outcome": {
                     "type": "string",
                     "enum": [
+                        "order_requested",
                         "sample_requested",
                         "callback",
                         "not_interested",
                         "wrong_person",
                         "voicemail",
                     ],
-                    "description": "Why the call is ending.",
+                    "description": "The result of the whole call, not of the last sentence. "
+                                   "order_requested: they said they want to order.",
                 }
             },
             required=["outcome"],
@@ -138,8 +147,11 @@ def build_tools(tenant: Tenant, state: CallState, finish: FinishFn, realtime: bo
         FunctionSchema(
             name="flag_human",
             description="Flag this call for human follow-up without ending it.",
-            properties={"reason": {"type": "string", "description": "Why a human should follow up."}},
-            required=["reason"],
+            properties={
+                "reason": {"type": "string", "description": "Why a human should follow up."},
+                "wants_to_order": {"type": "boolean", "description": "true if they said they want to place an order."},
+            },
+            required=["reason", "wants_to_order"],
             handler=flag_human,
         ),
     ]

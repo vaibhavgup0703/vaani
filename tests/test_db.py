@@ -65,7 +65,18 @@ class WithoutDatabase(unittest.TestCase):
             self.assertFalse(asyncio.run(db.save_call(make_tenant(), make_call("x", "s", time.time()))))
             self.assertEqual(asyncio.run(db.customer_history(TEST_TENANT, "+911111111111")), [])
             self.assertFalse(asyncio.run(db.reachable()))
-            self.assertEqual(asyncio.run(db.save_missed_calls()), 0)
+
+    def test_a_dead_database_does_not_stop_the_server_from_starting(self):
+        import tempfile
+        from pathlib import Path
+
+        from vaani import store
+        state = make_call("x", "s", time.time())
+        state.log("db_saved", ok=False)
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.object(db, "settings", SimpleNamespace(database_url="postgresql://x:y@127.0.0.1:1/none")):
+            store.save_call(state, Path(folder))
+            self.assertEqual(asyncio.run(db.save_missed_calls(Path(folder))), 0)
 
 
 def _psycopg_installed() -> bool:
