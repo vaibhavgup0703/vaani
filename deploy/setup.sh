@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Sets up, or updates, the Vaani website on an Ubuntu 24.04 server. Safe to run again.
+# Another website on this server stays as it is: Caddy gets one extra file for our address.
 #   sudo bash setup.sh <domain> <public ip> [contact link]
 set -euo pipefail
 
@@ -8,6 +9,16 @@ set -euo pipefail
 DOMAIN=$1 PUBLIC_IP=$2 CONTACT=${3:-}
 APP=/opt/vaani KEYS=/etc/vaani.env
 SRC=$(cd "$(dirname "$0")/.." && pwd)
+
+# Check first, change later.
+used_by_other() { ss -ltnH "sport = :$1" | grep -q . && ! systemctl is-active -q "$2"; }
+for port in 80 443; do
+  if used_by_other $port caddy; then echo "Port $port belongs to another program, not to the caddy service. Nothing was changed."; ss -ltnp "sport = :$port"; exit 1; fi
+done
+if used_by_other 7870 vaani-site; then echo "Port 7870 is taken. Nothing was changed."; ss -ltnp "sport = :7870"; exit 1; fi
+free_mb=$(awk '/MemAvailable/ {print int($2 / 1024)}' /proc/meminfo)
+if [ "$free_mb" -lt 1000 ] && ! systemctl is-active -q vaani-site; then echo "Only $free_mb MB of memory is free; the website needs 1000. Nothing was changed."; exit 1; fi
+HAD_CADDY=$(command -v caddy || true)
 
 echo "== 1/6 programs"
 export DEBIAN_FRONTEND=noninteractive
@@ -48,7 +59,12 @@ open_port -p udp --dport 32768:60999
 netfilter-persistent save
 
 echo "== 6/6 start"
-cat > /etc/caddy/Caddyfile <<CADDY
+MAIN=/etc/caddy/Caddyfile
+mkdir -p /etc/caddy/sites
+cp "$MAIN" "$MAIN.before-vaani"
+[ -n "$HAD_CADDY" ] || : > "$MAIN"                    # we installed Caddy: drop its sample page
+grep -qxF "import sites/*.caddy" "$MAIN" || printf '\nimport sites/*.caddy\n' >> "$MAIN"
+cat > /etc/caddy/sites/vaani.caddy <<CADDY
 $DOMAIN {
     encode gzip
     request_body {
@@ -57,10 +73,15 @@ $DOMAIN {
     reverse_proxy 127.0.0.1:7870
 }
 CADDY
+if ! caddy validate --config "$MAIN" >/tmp/caddy-check.log 2>&1; then
+  cp "$MAIN.before-vaani" "$MAIN"; rm /etc/caddy/sites/vaani.caddy
+  echo "Caddy refused the new settings, so they were taken back:"; tail -5 /tmp/caddy-check.log; exit 1
+fi
 cp "$SRC/deploy/vaani-site.service" /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable vaani-site caddy
-systemctl restart vaani-site caddy
+systemctl restart vaani-site
+systemctl reload-or-restart caddy                     # reload: other websites here are not interrupted
 
 for _ in $(seq 60); do
   curl -sf http://127.0.0.1:7870/healthz && { echo; echo "Live: https://$DOMAIN"; exit 0; }

@@ -23,7 +23,7 @@ ProtectHome=true
 PrivateTmp=true
 PrivateDevices=true
 ReadWritePaths=/opt/vaani/data
-MemoryMax=4G
+MemoryMax=75%
 
 [Install]
 WantedBy=multi-user.target
