@@ -14,269 +14,245 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&amp;family=Urbanist:wght@500;700&amp;display=swap">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+Bengali:wght@700&amp;family=Noto+Serif+Devanagari:wght@700&amp;family=Noto+Serif+Gujarati:wght@700&amp;family=Noto+Serif+Kannada:wght@700&amp;family=Noto+Serif+Malayalam:wght@700&amp;family=Noto+Serif+Tamil:wght@700&amp;family=Noto+Serif+Telugu:wght@700&amp;text=%E0%A4%B9%E0%A4%BF%E0%A4%A8%E0%A5%8D%E0%A4%A6%E0%A5%80%E0%AE%A4%E0%AE%AE%E0%AE%BF%E0%AE%B4%E0%AF%8D%E0%B0%A4%E0%B1%86%E0%B0%B2%E0%B1%81%E0%B0%97%E0%B1%81%E0%B2%95%E0%B2%A8%E0%B3%8D%E0%B2%A8%E0%B2%A1%E0%B4%AE%E0%B4%B2%E0%B4%AF%E0%B4%BE%E0%B4%B3%E0%B4%82%E0%A4%AE%E0%A4%B0%E0%A4%BE%E0%A4%A0%E0%A5%80%E0%AA%97%E0%AB%81%E0%AA%9C%E0%AA%B0%E0%AA%BE%E0%AA%A4%E0%AB%80%E0%A6%AC%E0%A6%BE%E0%A6%82%E0%A6%B2%E0%A6%BE&amp;display=swap">
 <style nonce="__NONCE__">
+/* One type scale: 13 small, 15 text, 17 names, 22 to 34 headings, 58 the headline. Space separates things, not boxes.
+   Colour always means something: who speaks (Vaani, the customer) or how the call ended. Everything else is black and white. */
 :root {
   color-scheme: dark;
-  --bg: #000; --panel: #0b0b0b; --raised: #161616; --line: rgb(255 255 255 / .16);
-  --text: #fff; --muted: rgb(255 255 255 / .64); --live: #4fd48a; --bad: #ff8a75;
+  --panel: #0c0c0c; --line: rgb(255 255 255 / .14); --text: #f4f4f4; --muted: rgb(255 255 255 / .6); --bad: #ff5c6c;
+  --vaani: #ff8a4c; --customer: #7cc4ff; --order: #3ddc84; --sample: #ffdd66; --callback: #b9a3ff; --dnc: #ff5c6c;
   --serif: "DM Serif Display", "Noto Serif Devanagari", "Noto Serif Tamil", "Noto Serif Telugu", "Noto Serif Kannada", "Noto Serif Malayalam", "Noto Serif Gujarati", "Noto Serif Bengali", Georgia, serif;
   --sans: "Urbanist", system-ui, "Segoe UI", Roboto, "Noto Sans", "Nirmala UI", sans-serif;
 }
+.agent { --who: var(--vaani); } .customer { --who: var(--customer); }
+.order { --c: var(--order); } .sample { --c: var(--sample); } .callback { --c: var(--callback); } .dnc { --c: var(--dnc); }
 * { box-sizing: border-box; }
-html { scroll-behavior: smooth; scroll-padding-top: 76px; }
-body { margin: 0; background: var(--bg); color: var(--text); font: 500 17px/1.6 var(--sans); }
+html { scroll-behavior: smooth; scroll-padding-top: 56px; }
+body { margin: 0; background: #000; color: var(--text); font: 500 15px/1.6 var(--sans); }
 a { color: inherit; }
-button { font: inherit; }
+button, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
 [hidden] { display: none !important; }
 :focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
-.wrap { width: min(1080px, 100% - 40px); margin-inline: auto; }
+.wrap { width: min(920px, 100% - 40px); margin-inline: auto; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+h1, h2 { font-family: var(--serif); font-weight: 400; font-synthesis: none; letter-spacing: -.01em; margin: 0; }
+h2 { font-size: clamp(25px, 3.2vw, 34px); line-height: 1.15; margin-bottom: 10px; text-wrap: balance; }
+section { padding: 88px 0; }
+.lead { color: var(--muted); max-width: 54ch; margin: 0 0 36px; text-wrap: pretty; }
 
-header { position: sticky; top: 0; z-index: 5; background: rgb(0 0 0 / .86); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
-header .wrap { display: flex; align-items: center; gap: 28px; height: 60px; }
-.brand { font: 700 21px/1 var(--sans); text-decoration: none; display: flex; align-items: center; gap: 10px; }
-.brand i { display: flex; align-items: center; gap: 2px; height: 20px; }
-.brand i b { width: 3px; height: 7px; background: #fff; }
-.brand i b:nth-child(2) { height: 14px; } .brand i b:nth-child(3) { height: 20px; } .brand i b:nth-child(4) { height: 10px; }
-nav { margin-left: auto; display: flex; gap: 24px; font-size: 16px; }
-nav a { color: var(--muted); text-decoration: none; white-space: nowrap; }
-nav a:hover { color: var(--text); }
+header { position: sticky; top: 0; z-index: 5; background: rgb(0 0 0 / .86); backdrop-filter: blur(10px); }
+header .wrap { display: flex; align-items: center; height: 56px; }
+.brand { font: 700 18px/1 var(--sans); text-decoration: none; display: flex; align-items: center; gap: 9px; }
+.brand i { display: flex; align-items: center; gap: 2px; height: 16px; }
+.brand i b { width: 2.5px; height: 6px; background: #fff; }
+.brand i b:nth-child(2) { height: 11px; } .brand i b:nth-child(3) { height: 16px; } .brand i b:nth-child(4) { height: 8px; }
+nav { margin-left: auto; display: flex; gap: 24px; font-size: 14px; }
+nav a { color: var(--muted); text-decoration: none; white-space: nowrap; padding: 8px 0; }
 
-.btn { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 26px; border: 1px solid #fff; background: #fff; color: #000; font-weight: 700; text-decoration: none; cursor: pointer; white-space: nowrap; transition: background .15s, color .15s; }
-.btn:hover { background: #000; color: #fff; }
-.btn:disabled { opacity: .6; cursor: wait; }
-.btn.quiet { background: transparent; color: #fff; border-color: rgb(255 255 255 / .4); }
-.btn.quiet:hover { background: #fff; color: #000; }
+.btn { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 22px; border: 1px solid #fff; background: #fff; color: #000; font-weight: 700; text-decoration: none; white-space: nowrap; transition: background .15s, color .15s, border-color .15s; }
+.btn:disabled { opacity: .5; cursor: default; }
+.btn.quiet { background: transparent; color: #fff; border-color: rgb(255 255 255 / .35); }
 
-/* The hero: a row of dark sound bars, like a hall, behind one sentence. */
+/* ---- hero: one sentence, one choice, one button; the hall of sound behind it ---- */
 .stage { position: relative; overflow: hidden; }
 #bars { position: absolute; inset: 0; width: 100%; height: 100%; }
-#hero { position: relative; min-height: calc(100svh - 60px); display: grid; align-content: center; justify-items: center; text-align: center; padding: 48px 0 64px; }
-h1, h2 { font-family: var(--serif); font-weight: 400; font-synthesis: none; letter-spacing: -.02em; margin: 0; }
-h1 { font-size: clamp(41px, min(8.2vw, 12.5svh), 104px); line-height: 1; }   /* svh: the button stays visible on a low laptop screen */
+#hero { position: relative; z-index: 0; min-height: calc(100svh - 56px); display: grid; align-content: center; justify-items: center; text-align: center; padding: 40px 0 72px; }
+h1 { font-size: clamp(33px, min(5.4vw, 9svh), 58px); line-height: 1.04; }   /* svh: the button stays visible on a low laptop screen */
 h1 > span { display: block; }
 h1 .lang { height: 1.34em; line-height: 1.34; letter-spacing: 0; }
-h1 .lang b { display: inline-block; font-weight: inherit; animation: roll .5s cubic-bezier(.2, .8, .2, 1); }
+h1 .lang b { display: inline-block; font-weight: inherit; color: var(--vaani); animation: roll .5s cubic-bezier(.2, .8, .2, 1); }   /* the word Vaani is saying */
 h1 .lang b:not([lang="en-IN"]) { font-size: .8em; font-weight: 700; }
 @keyframes roll { from { opacity: 0; transform: translateY(.4em); } }
-#hero .sub { color: var(--muted); font-size: 20px; line-height: 1.5; max-width: 50ch; margin: 14px 0 34px; text-wrap: balance; }
-
-#hero.busy { align-content: start; padding-top: 32px; }
-#hero.busy h1 { font-size: clamp(24px, 3.4vw, 34px); margin-bottom: 22px; }
+#hero .sub { color: var(--muted); font-size: 16px; max-width: 44ch; margin: 12px 0 32px; text-wrap: balance; }
+#hero.busy { align-content: start; padding-top: 44px; }
+#hero.busy h1 { font-size: clamp(20px, 2.6vw, 26px); margin-bottom: 20px; }
 #hero.busy h1 > span { display: inline-block; height: auto; }
 #hero.busy .sub { display: none; }
 
-/* Language: a bar to scroll. The chosen one sits in the middle, and the bar always comes back to it. */
-#start { width: min(620px, 100%); margin: 0; padding: 0; border: 0; min-width: 0; }
-.rail { display: flex; border: 1px solid var(--line); background: rgb(0 0 0 / .7); }
-#languages { position: relative; flex: 1; min-width: 0; display: flex; overflow-x: auto; scrollbar-width: none; mask-image: linear-gradient(90deg, transparent, #000 14%, #000 86%, transparent); }
+#start { width: min(440px, 100%); margin: 0; padding: 0; border: 0; min-width: 0; }
+.rail { display: flex; background: rgb(0 0 0 / .72); }                  /* the chosen language sits in the middle, and the bar comes back to it */
+#languages { position: relative; flex: 1; min-width: 0; display: flex; overflow-x: auto; scrollbar-width: none; -webkit-mask-image: linear-gradient(90deg, transparent, #000 22%, #000 78%, transparent); mask-image: linear-gradient(90deg, transparent, #000 22%, #000 78%, transparent); }
 #languages::-webkit-scrollbar { display: none; }
-#languages label { flex: none; display: grid; align-content: center; min-width: 116px; padding: 11px 14px 10px; cursor: pointer; color: var(--muted); font-size: 19px; line-height: 1.35; border-bottom: 2px solid transparent; transition: color .15s; }
-#languages label small { display: block; font-size: 14px; }
-#languages label:hover { color: #fff; }
-#languages label:has(:checked) { color: #fff; border-color: #fff; font-weight: 700; }
+#languages label { flex: none; display: grid; align-content: center; min-width: 100px; padding: 8px 10px; cursor: pointer; color: var(--muted); font-size: 16px; line-height: 1.35; border-bottom: 2px solid transparent; transition: color .15s; }
+#languages label small { display: block; font-size: 12px; }
+#languages label:has(:checked) { color: #fff; border-color: var(--vaani); font-weight: 700; }
 #languages label:has(:focus-visible) { outline: 2px solid #fff; outline-offset: -4px; }
-.nudge { flex: none; width: 46px; border: 0; background: none; color: var(--muted); font-size: 24px; line-height: 1; cursor: pointer; }
-.nudge:hover { color: #fff; }
+.nudge { flex: none; width: 36px; border: 0; background: none; color: var(--muted); font-size: 20px; line-height: 1; }
 .nudge:focus-visible { outline-offset: -4px; }
-#try { width: 100%; min-height: 56px; margin-top: 12px; font-size: 18px; }
-.fine { color: var(--muted); font-size: 15px; line-height: 1.55; max-width: 64ch; margin: 20px auto 0; text-wrap: pretty; }
-.error { color: var(--bad); margin: 18px 0 0; max-width: 52ch; }
-
-#call { width: min(680px, 100%); text-align: left; border: 1px solid var(--line); background: var(--panel); }
-#call .top { display: flex; align-items: center; gap: 16px; padding: 12px 12px 12px 20px; border-bottom: 1px solid var(--line); }
-#state { display: flex; align-items: center; gap: 10px; }
-#state::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
-#call.on #state::before { background: var(--live); }
-#timer { margin-left: auto; min-width: 4ch; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
-#wave { display: block; width: 100%; height: 92px; }
-#lines { height: 250px; overflow-y: auto; padding: 4px 20px 18px; display: flex; flex-direction: column; gap: 12px; }
-#lines { scrollbar-width: thin; scrollbar-color: rgb(255 255 255 / .3) transparent; }
-.line { max-width: 88%; }
-.line small { display: block; color: var(--muted); font-size: 14px; }
-.line.customer { align-self: flex-end; text-align: right; color: var(--muted); }
-.card { border: 1px solid var(--line); background: var(--raised); padding: 16px 18px; }
-.card h3 { margin: 0 0 4px; font-size: 18px; }
-.card p { margin: 0; color: var(--muted); font-size: 16px; }
-.card .btn { margin-top: 14px; }
-
-section { padding: 104px 0; border-top: 1px solid var(--line); }
-h2 { font-size: clamp(32px, 4.8vw, 58px); line-height: 1.06; margin: 0 0 16px; text-wrap: balance; }
-h2.next { font-size: clamp(28px, 3.6vw, 42px); margin: 88px 0 28px; }
-h3 { font-weight: 700; line-height: 1.3; }
-.lead { color: var(--muted); font-size: 19px; line-height: 1.55; max-width: 60ch; margin: 0 0 44px; }
-.tag { display: inline-block; font-size: 14px; line-height: 1; padding: 7px 10px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
-.tags { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
-
-#after { width: min(680px, 100%); }
-#after .again { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; margin-top: 22px; }
-#summary { border: 1px solid var(--line); background: var(--panel); padding: 24px 26px; text-align: left; }
-#summary dl { display: grid; grid-template-columns: max-content 1fr; gap: 8px 24px; margin: 18px 0 0; }
-#summary dt { color: var(--muted); }
-#summary dd { margin: 0; }
-#summary .said { margin: 0; font-size: 19px; line-height: 1.5; }
-
-
-.board { border: 1px solid var(--line); background: var(--panel); overflow-x: auto; }
-table { border-collapse: collapse; width: 100%; min-width: 760px; font-size: 16px; }
-th, td { text-align: left; padding: 16px 20px; border-bottom: 1px solid var(--line); vertical-align: top; }
-th { color: var(--muted); font-weight: 500; font-size: 15px; }
-tr:last-child td { border-bottom: 0; }
-
-.cols { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--line); background: var(--panel); }
-.cols > div { padding: 28px 30px 32px; }
-.cols .later { border-left: 1px solid var(--line); }
-.cols h3 { margin: 0 0 14px; font-size: 20px; }
-.cols ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; }
-.cols li { display: grid; grid-template-columns: 26px 1fr; }
-.cols li::before { content: "✓"; }
-.cols .later li { color: var(--muted); }
-.cols .later li::before { content: "+"; }
-ol { margin: 0; padding: 0; list-style: none; counter-reset: step; display: grid; grid-template-columns: repeat(4, 1fr); gap: 28px; }
-ol li { counter-increment: step; color: var(--muted); }
-ol li::before { content: counter(step); font: 400 40px/1 var(--serif); color: #fff; }
-ol b { display: block; color: var(--text); margin: 10px 0 4px; font-size: 18px; }
-.end { text-align: center; }
-.end .lead { margin: 0 auto 28px; }
-.end .btn { margin: 0 4px 8px; }
-footer { border-top: 1px solid var(--line); color: var(--muted); font-size: 15px; padding: 28px 0 44px; }
-
-@media (max-width: 760px) {
-  nav { gap: 16px; }
-  nav a:nth-child(2) { display: none; }
-  .cols { grid-template-columns: minmax(0, 1fr); }
-  .cols .later { border-left: 0; border-top: 1px solid var(--line); }
-  ol { grid-template-columns: 1fr 1fr; }
-  section { padding: 72px 0; }
-  #hero { padding: 36px 0 48px; }
-  #hero .sub { font-size: 18px; }
-  #languages label { min-width: 104px; }
-  .nudge { display: none; }                       /* a finger scrolls the bar */
-  #summary dl { grid-template-columns: 1fr; gap: 2px; }
-  #summary dd { margin-bottom: 10px; }
-}
-@media (max-width: 420px) {
-  h1 { font-size: 10.4vw; }                       /* "your customers in" stays on one line on a 320 px phone too */
-  header .wrap { gap: 16px; }
-  nav { gap: 14px; font-size: 15px; }
-  ol { grid-template-columns: 1fr; }
-}
-@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } h1 .lang b { animation: none; } }
-
-/* ---- colour: the page is black and white. A colour always means something:
-   who is speaking (Vaani, the customer) or how the call ended (order, sample, call back, do not call). ---- */
-:root { --vaani: #ff8a4c; --customer: #7cc4ff; --order: #3ddc84; --sample: #ffdd66; --callback: #b9a3ff; --dnc: #ff5c6c; }
-.agent { --who: var(--vaani); } .customer { --who: var(--customer); }
-.order { --c: var(--order); } .sample { --c: var(--sample); } .callback { --c: var(--callback); } .dnc { --c: var(--dnc); }
-h1 .lang b { color: var(--vaani); }                                  /* the word Vaani is saying */
-#languages label:has(:checked) { border-color: var(--vaani); }
-.btn:hover { background: var(--vaani); border-color: var(--vaani); color: #000; }
-.btn.quiet:hover { background: transparent; border-color: var(--vaani); color: var(--vaani); }
-.line small { color: var(--who); }
-.line.customer { color: var(--text); }
-.tag.order, .tag.sample, .tag.callback, .tag.dnc { color: var(--c); border-color: color-mix(in srgb, var(--c) 45%, transparent); background: color-mix(in srgb, var(--c) 13%, #000); font-weight: 700; }
-
-.key { position: absolute; inset: 18px 24px auto; display: flex; justify-content: space-between; font-size: 15px; color: var(--muted); }   /* whose voice lights which wall */
-.key span { display: flex; align-items: center; gap: 9px; }
-.key span::before { content: ""; width: 10px; height: 10px; background: var(--who); }
+#try { width: 100%; min-height: 48px; margin-top: 14px; }
+.fine { color: var(--muted); font-size: 13px; line-height: 1.6; max-width: 52ch; margin: 18px auto 0; text-wrap: balance; }
+.error { color: var(--bad); margin: 18px 0 0; max-width: 46ch; text-wrap: balance; }
+.fine, .error { position: relative; z-index: -1; background: rgb(0 0 0 / .76); box-shadow: 0 0 12px 10px rgb(0 0 0 / .76); }   /* readable over the brightest bar; the soft edge goes under the button */
+.key { position: absolute; inset: 14px 20px auto; display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); }   /* whose voice lights which wall */
+.key span { display: flex; align-items: center; gap: 8px; }
+.key span::before { content: ""; width: 8px; height: 8px; background: var(--who); }
 .key .customer { flex-direction: row-reverse; }
-#motion { position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); border: 0; background: none; color: var(--muted); padding: 8px; font-size: 15px; text-decoration: underline; text-underline-offset: 4px; white-space: nowrap; cursor: pointer; }
-#motion:hover { color: #fff; }
+#motion { position: absolute; right: 12px; bottom: 10px; width: 40px; height: 40px; border: 0; background: rgb(0 0 0 / .6); }        /* two bars: stop; a triangle: play */
+#motion::before { content: ""; display: block; width: 10px; height: 12px; margin: auto; border: solid rgb(255 255 255 / .75); border-width: 0 3px; }
+.still #motion::before { border: solid transparent; border-width: 6px 0 6px 11px; border-left-color: rgb(255 255 255 / .75); width: 0; height: 0; }
 
-/* ---- the sample player ---- */
-#tabs { display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid var(--line); border-bottom: 0; }
-#tabs button { display: grid; justify-items: start; gap: 10px; text-align: left; padding: 18px 22px; border: 0; border-top: 2px solid transparent; background: none; color: var(--muted); font-weight: 700; font-size: 18px; line-height: 1.3; cursor: pointer; }
-#tabs button + button { border-left: 1px solid var(--line); }
-#tabs button:hover { color: #fff; }
-#tabs button[aria-pressed=true] { color: #fff; background: var(--panel); border-top-color: #fff; }
-#tabs span { display: flex; flex-wrap: wrap; gap: 8px; }
-.player { border: 1px solid var(--line); background: var(--panel); padding: 28px 30px 30px; }
-#about { color: var(--muted); margin: 0 0 26px; }
-#now { min-height: 236px; border-left: 3px solid var(--who); padding-left: 24px; transition: border-color .3s; }
-#now small { color: var(--who); font-size: 16px; font-weight: 700; }
-#now .meaning { font: 400 clamp(23px, 3vw, 36px)/1.22 var(--serif); letter-spacing: -.01em; margin: 6px 0 12px; max-width: 30em; text-wrap: pretty; animation: say .45s cubic-bezier(.2, .8, .2, 1); }
-.own { color: var(--muted); font-size: 16px; margin: 0; max-width: 62em; }
-@keyframes say { from { opacity: 0; transform: translateY(12px); } }
-.track { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 20px; margin-top: 20px; }
-#play { min-width: 168px; }
-.scrub { position: relative; height: 92px; }
+#call { width: min(600px, 100%); text-align: left; border: 1px solid var(--line); background: var(--panel); }
+#call .top { display: flex; align-items: center; gap: 16px; padding: 10px 10px 10px 18px; }
+#call .btn { min-height: 40px; }
+#state { display: flex; align-items: center; gap: 9px; }
+#state::before { content: ""; width: 8px; height: 8px; background: var(--muted); }
+#call.on #state::before { background: var(--vaani); }                    /* Vaani is on the line */
+#timer { margin-left: auto; min-width: 4ch; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+#wave { display: block; width: 100%; height: 72px; }
+#lines { height: 250px; overflow-y: auto; padding: 8px 18px 18px; display: flex; flex-direction: column; gap: 12px; scrollbar-width: thin; scrollbar-color: rgb(255 255 255 / .3) transparent; }
+#lines, #summary { overflow-wrap: anywhere; }
+#call:focus, #after:focus { outline: none; }                             /* focus goes there by code, it is not a control */
+.line { max-width: 86%; }
+.line small { display: block; color: var(--who); font-size: 13px; }
+.line.customer { align-self: flex-end; text-align: right; }
+.card { border: 1px solid var(--line); padding: 14px 16px; }
+.card h3 { margin: 0 0 2px; font-size: 15px; }
+.card p { margin: 0; color: var(--muted); font-size: 14px; }
+.card .btn { margin-top: 12px; }
+#after { width: min(600px, 100%); }
+#after .again { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-top: 18px; }
+#summary { border: 1px solid var(--line); background: var(--panel); padding: 20px 22px; text-align: left; }
+#summary dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 22px; margin: 16px 0 0; }
+#summary dt { color: var(--muted); }
+#summary dd { margin: 0; white-space: pre-line; }                        /* one question per line */
+#summary .said { margin: 0; font-size: 16px; }
+#summary .hint { margin: 14px 0 0; color: var(--muted); }
+.tags { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 12px; }
+.tag { --c: var(--muted); display: inline-flex; align-items: center; gap: 8px; color: var(--c); font-weight: 700; font-size: 14px; white-space: nowrap; }
+.tag.order { --c: var(--order); } .tag.sample { --c: var(--sample); } .tag.callback { --c: var(--callback); } .tag.dnc { --c: var(--dnc); }
+.tag::before { content: ""; width: 7px; height: 7px; background: currentColor; }
+
+/* ---- sample calls: which call, which language, play ---- */
+.controls { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin-bottom: 30px; border-bottom: 1px solid var(--line); }
+#tabs { display: flex; gap: 26px; }
+#tabs button { padding: 12px 0; margin-bottom: -1px; border: 0; border-bottom: 1px solid transparent; background: none; color: var(--muted); white-space: nowrap; }
+#tabs button[aria-pressed=true] { color: #fff; border-color: #fff; }
+.choose { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 14px; }
+.choose span { position: relative; }
+.choose span::after { content: ""; position: absolute; right: 13px; top: 50%; width: 6px; height: 6px; border: solid #fff; border-width: 0 1.5px 1.5px 0; transform: translateY(-75%) rotate(45deg); pointer-events: none; }
+.choose select { appearance: none; min-height: 36px; padding: 0 34px 0 12px; border: 1px solid var(--line); border-radius: 0; background: #000; color: #fff; cursor: pointer; }
+#now { min-height: 124px; }
+#now small { display: block; color: var(--who); font-size: 13px; font-weight: 700; }
+#now .meaning { font: 400 clamp(19px, 2.3vw, 24px)/1.35 var(--serif); margin: 4px 0 6px; max-width: 38em; text-wrap: pretty; animation: say .4s cubic-bezier(.2, .8, .2, 1); }
+.own { color: var(--muted); font-size: 14px; margin: 0; max-width: 64em; }
+@keyframes say { from { opacity: 0; transform: translateY(8px); } }
+.track { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 20px; margin-top: 18px; }
+#play { width: 48px; height: 48px; padding: 0; }
+#play::before { content: ""; border: solid transparent; border-width: 7px 0 7px 12px; border-left-color: currentColor; margin-left: 3px; }
+#play.on::before { width: 12px; height: 14px; border: solid currentColor; border-width: 0 4px; margin: 0; }
+.scrub { position: relative; height: 56px; }
 #sound { width: 100%; height: 100%; display: block; }
 #seek { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .scrub:has(:focus-visible) { outline: 2px solid #fff; outline-offset: 4px; }
-#time { color: var(--muted); font-variant-numeric: tabular-nums; min-width: 6.2em; text-align: right; }
-#did { display: flex; flex-wrap: wrap; gap: 10px 34px; margin: 24px 0 0; padding: 0; list-style: none; grid-template-columns: none; min-height: 40px; }
-#did li { --c: #fff; position: relative; display: flex; align-items: center; gap: 10px; color: rgb(255 255 255 / .34); transition: color .3s; }
+#time { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+ol { margin: 0; padding: 0; list-style: none; }
+#did { display: flex; flex-wrap: wrap; gap: 6px 28px; margin-top: 20px; font-size: 14px; }
+#did li { --c: #fff; display: flex; align-items: center; gap: 9px; color: rgb(255 255 255 / .56); transition: color .3s; }
 #did li.order { --c: var(--order); } #did li.sample { --c: var(--sample); } #did li.dnc { --c: var(--dnc); }
-#did li::before { content: ""; width: 9px; height: 9px; border: 1px solid currentColor; background: none; }
-#did li + li::after { content: ""; position: absolute; left: -26px; top: 50%; width: 17px; height: 1px; background: var(--line); }
-#did li.on { color: var(--c); font-weight: 700; }
+#did li::before { content: ""; width: 7px; height: 7px; border: 1px solid currentColor; }
+#did li.on { color: var(--c); }
 #did li.on::before { background: currentColor; animation: land .5s cubic-bezier(.2, 1.6, .4, 1); }
 @keyframes land { from { transform: scale(3); opacity: 0; } }
-details { border: 1px solid var(--line); border-top: 0; background: var(--panel); }
-summary { padding: 16px 30px; cursor: pointer; color: var(--muted); }
-summary:hover { color: #fff; }
-#talk { display: grid; grid-template-columns: none; gap: 0; max-height: 420px; overflow-y: auto; border-top: 1px solid var(--line); scrollbar-width: thin; scrollbar-color: rgb(255 255 255 / .3) transparent; }
-#talk li { display: grid; grid-template-columns: 64px 1fr; gap: 10px; padding: 12px 30px; border-left: 3px solid transparent; color: #fff; }
-#talk li::before { content: none; }
-#talk li.on { background: var(--raised); border-left-color: var(--who); }
-#talk small { color: var(--who); font-weight: 700; } #talk p { margin: 0; }
-#talk button { align-self: start; border: 0; background: none; color: var(--muted); text-align: left; padding: 2px 0; cursor: pointer; font-variant-numeric: tabular-nums; }
-#talk button:hover { color: #fff; text-decoration: underline; }
+details { margin-top: 22px; font-size: 14px; }
+summary { width: fit-content; padding: 4px 0; cursor: pointer; color: var(--muted); }
+#talk { position: relative; max-height: 380px; overflow-y: auto; margin-top: 10px; border-top: 1px solid var(--line); scrollbar-width: thin; scrollbar-color: rgb(255 255 255 / .3) transparent; }
+#talk li { display: grid; grid-template-columns: 52px 1fr; gap: 10px; padding: 10px 12px; }
+#talk li.on { background: var(--panel); }
+#talk small { color: var(--who); font-size: 13px; } #talk p { margin: 0; }
+#talk button { align-self: start; border: 0; background: none; color: var(--muted); text-align: left; padding: 0; font-variant-numeric: tabular-nums; }
 
-/* ---- rows arrive like calls finishing, steps light up one after the other ---- */
-#rows tr td:first-child { box-shadow: inset 3px 0 var(--c); }
+/* ---- what's inside: the parts in the order the voice goes through them; tap one to change it ---- */
+.two { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 64px; align-items: start; }
+.two .lead { margin-bottom: 26px; }
+.switch { display: inline-flex; border: 1px solid var(--line); }
+.switch button { min-height: 38px; padding: 0 16px; border: 0; background: none; color: var(--muted); font-size: 14px; }
+.switch button[aria-pressed=true] { background: #fff; color: #000; font-weight: 700; }
+#engineNote { color: var(--muted); font-size: 14px; margin: 16px 0 0; max-width: 40ch; min-height: 4.8em; }
+#parts { position: relative; display: grid; gap: 10px; padding-left: 30px; }
+#parts::before { content: ""; position: absolute; left: 3px; top: 30px; bottom: 30px; width: 1px; background: var(--line); }
+#parts::after { content: ""; position: absolute; left: 2px; top: 30px; width: 3px; height: 26px; background: linear-gradient(transparent, var(--vaani)); animation: travel calc(var(--n) * .8s) linear infinite; }
+@keyframes travel { from { top: 12px; opacity: 1; } 94% { opacity: 1; } to { top: calc(100% - 44px); opacity: 0; } }
+.part { position: relative; display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 0 16px; padding: 11px 16px 12px; border: 1px solid var(--line); background: var(--panel); transition: border-color .2s; animation: say .45s both calc(var(--i) * 70ms); }
+.part::before { content: ""; position: absolute; left: -31px; top: 26px; width: 7px; height: 7px; background: #555; animation: pass calc(var(--n) * .8s) infinite calc(var(--i) * .8s); }
+@keyframes pass { 0%, 22%, 100% { background: #555; } 6% { background: var(--vaani); } }
+.part .what { grid-column: 1; color: var(--muted); font-size: 13px; line-height: 1.4; }
+.part .name { grid-column: 1; font-size: 17px; line-height: 1.4; }
+.part .name b { display: inline-block; font-weight: 500; animation: say .35s; }
+.part .state { grid-column: 2; grid-row: 1 / 3; font-size: 13px; color: var(--muted); }
+.part.more .state { padding-right: 22px; }
+.part.more::after { content: ""; position: absolute; right: 18px; top: 28px; width: 6px; height: 6px; border: solid rgb(255 255 255 / .7); border-width: 0 1.5px 1.5px 0; transform: translateY(-20%) rotate(45deg); }
+.part .note { grid-column: 1 / -1; margin: 8px 0 2px; color: var(--muted); font-size: 14px; animation: say .35s; }
+.part:not(.open) .note { display: none; }
+.part.open { border-color: rgb(255 255 255 / .4); }
+.part select, .part > button { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; }
+.part:has(:focus-visible) { outline: 2px solid #fff; outline-offset: 2px; }
+
+/* ---- dashboard ---- */
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { text-align: left; padding: 14px 20px 14px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--muted); font-weight: 500; font-size: 13px; padding-block: 8px; }
+td:last-child { color: var(--muted); padding-right: 0; }
 #rows tr { transition: opacity .5s, transform .6s cubic-bezier(.2, .8, .2, 1); }
-#rows tr:nth-child(2) { transition-delay: .45s; } #rows tr:nth-child(3) { transition-delay: .9s; } #rows tr:nth-child(4) { transition-delay: 1.35s; }
-#rows.wait tr { opacity: 0; transform: translateX(-28px); }
-#path { position: relative; }
-#path::before { content: ""; position: absolute; left: 0; right: 0; top: 54px; height: 1px; background: linear-gradient(90deg, var(--vaani), var(--order)); transform-origin: left; transition: transform 1.8s cubic-bezier(.3, .6, .3, 1); }
-#path.wait::before { transform: scaleX(0); }
-#path li { transition: opacity .5s; }
-#path li::before { display: block; margin-bottom: 30px; }
-#path li:nth-child(2) { transition-delay: .5s; } #path li:nth-child(3) { transition-delay: 1s; } #path li:nth-child(4) { transition-delay: 1.5s; }
-#path.wait li { opacity: .15; }
-.cols li::before { color: var(--order); font-weight: 700; }
-.cols .later li::before { color: var(--sample); }
+#rows tr:nth-child(2) { transition-delay: .35s; } #rows tr:nth-child(3) { transition-delay: .7s; } #rows tr:nth-child(4) { transition-delay: 1.05s; }
+#rows.wait tr { opacity: 0; transform: translateX(-20px); }
+
+/* ---- start ---- */
+#path { display: grid; grid-template-columns: repeat(4, 1fr); gap: 28px; counter-reset: step; }
+#path li { counter-increment: step; color: var(--muted); font-size: 14px; border-top: 1px solid var(--line); padding-top: 14px; transition: opacity .5s; }
+#path li::before { content: counter(step); font: 400 22px/1 var(--serif); color: #fff; }
+#path b { display: block; color: var(--text); margin: 8px 0 2px; font-size: 15px; }
+#path li:nth-child(2) { transition-delay: .3s; } #path li:nth-child(3) { transition-delay: .6s; } #path li:nth-child(4) { transition-delay: .9s; }
+#path.wait li { opacity: .1; }
+.go { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 40px; }
+footer { color: var(--muted); font-size: 13px; padding: 24px 0 36px; }
+
+@media (hover: hover) {                                                  /* only for a mouse: a tapped button would keep the colour */
+  nav a:hover, #languages label:hover, .nudge:hover, #tabs button:hover, summary:hover, #talk button:hover { color: #fff; }
+  .switch button:not([aria-pressed=true]):hover { color: #fff; }
+  #talk button:hover { text-decoration: underline; }
+  .part:hover, .choose select:hover { border-color: rgb(255 255 255 / .4); }
+  .btn:not(:disabled):hover { background: var(--vaani); border-color: var(--vaani); color: #000; }
+  .btn.quiet:hover { background: transparent; color: var(--vaani); }
+}
+.btn:not(:disabled):active { background: var(--vaani); border-color: var(--vaani); color: #000; }
 .still *, .still *::before, .still *::after { animation: none !important; transition: none !important; }
+.still #parts::after { display: none; }
 
 @media (max-width: 760px) {
-  #tabs { grid-template-columns: 1fr; }
-  #tabs button + button { border-left: 0; border-top: 1px solid var(--line); }
-  #tabs button[aria-pressed=true] { border-top-color: #fff; }
-  .player { display: flex; flex-direction: column; padding: 22px 18px 24px; }
-  #about { margin-bottom: 14px; }
-  #did { order: 1; margin: 0 0 26px; } #did li + li::after { display: none; }
-  #now { order: 2; min-height: 318px; padding-left: 16px; }
-  .track { grid-template-columns: minmax(0, 1fr) auto; gap: 14px; margin: 0 0 22px; }   /* Play first: the text below it changes height */
-  #time { min-width: 0; }
-  .board { overflow: visible; border-top: 0; }                                          /* each customer is a card, nothing hides to the right */
-  table { min-width: 0; } table, tbody, tr, #rows td { display: block; }
+  nav { gap: 18px; } nav a:nth-child(3) { display: none; }
+  section { padding: 60px 0; }
+  #languages label { min-width: 96px; }
+  .nudge { display: none; }                                              /* a finger scrolls the bar */
+  #summary dl { grid-template-columns: 1fr; gap: 0; } #summary dd { margin-bottom: 8px; }
+  .controls { flex-direction: column-reverse; align-items: stretch; gap: 12px; margin-bottom: 22px; }
+  .choose { justify-content: space-between; }
+  #tabs { gap: 20px; }
+  #player { display: flex; flex-direction: column; }                     /* Play first: the text below it changes height */
+  .track { gap: 14px; margin: 0; } #did { order: 1; margin: 16px 0 20px; } #now { order: 2; min-height: 218px; }
+  .two { grid-template-columns: minmax(0, 1fr); gap: 28px; }
+  #engineNote { min-height: 0; }
+  table, tbody, tr, #rows td { display: block; }                         /* each customer is a card, nothing hides to the right */
   thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
-  #rows tr { border-top: 1px solid var(--line); border-left: 3px solid var(--c); padding: 18px 18px 16px; }
-  #rows tr td { border: 0; padding: 0 0 8px; box-shadow: none; }
-  #rows tr td:first-child { font-weight: 700; font-size: 18px; box-shadow: none; }
-  #rows td:last-child { color: var(--muted); padding: 0; }
-  #rows td:last-child::before { content: "Next: "; }
-  .scrub { grid-row: 1; grid-column: 1 / -1; height: 72px; }
-  #play { justify-self: start; min-width: 0; }
-  summary, #talk li { padding-inline: 18px; }
-  #path::before { display: none; }
-  #path li::before { margin-bottom: 8px; }
-  .key { inset-inline: 20px; font-size: 14px; }
-  #hero, #hero.busy { padding: 52px 0 76px; }
+  #rows tr { border-top: 1px solid var(--line); padding: 14px 0; }
+  #rows td { border: 0; padding: 0 0 4px; }
+  #rows td:first-child { font-size: 15px; }
+  #rows td:last-child { padding: 0; } #rows td:last-child::before { content: "Next: "; }
+  #path { grid-template-columns: 1fr 1fr; gap: 26px 20px; }
 }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
 </style>
 </head>
 <body>
 <header><div class="wrap">
   <a class="brand" href="#hero"><i aria-hidden="true"><b></b><b></b><b></b><b></b></i>vaani</a>
-  <nav><a href="#samples" id="samplesLink">Sample calls</a><a href="#dashboard">Dashboard</a><a href="#onboarding">Onboarding</a></nav>
+  <nav><a href="#samples" id="samplesLink">Calls</a><a href="#inside">Inside</a><a href="#dashboard">Dashboard</a><a href="#begin">Start</a></nav>
 </div></header>
 
 <main>
 <div class="stage"><canvas id="bars" aria-hidden="true"></canvas>
 <div id="hero" class="wrap">
   <h1 aria-label="An AI that calls your customers in their language"><span>An AI that calls</span> <span>your customers in</span> <span class="lang" id="rotating"><b lang="en-IN">English</b></span></h1>
-  <p class="sub">Vaani talks, answers questions about your products, and tells your team who wants to buy. Hear it yourself.</p>
+  <p class="sub">It answers their questions and tells your team who wants to buy.</p>
 
   <fieldset id="start">
     <legend class="sr">Language to talk in</legend>
@@ -288,36 +264,38 @@ summary:hover { color: #fff; }
     <button class="btn" id="try">Try Vaani</button>
   </fieldset>
   <p class="error" id="error" role="alert" hidden></p>
-  <p class="fine" id="fine">Talk from your browser for up to 3 minutes. No sign‑up, no phone number.<br>
-    A demo for adults in India. Google's AI processes the call, so please leave personal details out. We keep the text for 30 days.</p>
+  <p class="fine" id="fine">3 minutes, in your browser. No sign‑up, no phone number.<br>
+    For adults in India. Google's AI processes the call, so please leave personal details out. We keep the text for 30 days.</p>
 
-  <div id="call" hidden>
+  <div id="call" tabindex="-1" hidden>
     <div class="top"><span id="state" role="status">Connecting</span><span id="timer">3:00</span>
       <button class="btn" id="stop">End call</button></div>
     <canvas id="wave" aria-hidden="true"></canvas>
     <div id="lines" tabindex="0" role="log" aria-label="What is being said"></div>
   </div>
 
-  <div id="after" hidden>
+  <div id="after" tabindex="-1" hidden>
     <div id="summary" aria-live="polite"></div>
     <p class="fine">This is what your team would get after every customer call.</p>
     <div class="again"><button class="btn" id="again">Talk again</button><a class="btn quiet" data-contact hidden>Contact us</a></div>
   </div>
   <audio id="voice" autoplay></audio>
 </div>
-<div class="key"><span class="agent">Vaani</span><span class="customer" id="other">Customer</span></div>
-<button type="button" id="motion">Stop animation</button>
+<div class="key" id="key" hidden><span class="agent">Vaani</span><span class="customer">You</span></div>
+<button type="button" id="motion"></button>
 </div>
 
 <section id="samples"><div class="wrap">
   <h2>Hear it call a shop</h2>
-  <p class="lead">Vaani's real voice and real answers. The company is made up, the shop owner is a computer voice reading a script, and pauses between turns are shortened.</p>
-  <div id="tabs" role="group" aria-label="Choose a sample call"></div>
-  <div class="player" id="player">
-    <p id="about"></p>
+  <p class="lead">Vaani's real voice and answers. The company is made up, the shop owner is a computer voice reading a script, and pauses are shortened.</p>
+  <div class="controls">
+    <div id="tabs" role="group" aria-label="Choose a call"></div>
+    <label class="choose">Language <span><select id="sampleLanguage"></select></span></label>
+  </div>
+  <div id="player">
     <div id="now"></div>
     <div class="track">
-      <button class="btn" id="play">Play with sound</button>
+      <button class="btn" id="play"></button>
       <div class="scrub"><canvas id="sound" aria-hidden="true"></canvas><input type="range" id="seek" min="0" max="1" step="0.1" value="0" aria-label="Position in the call"></div>
       <span id="time"></span>
     </div>
@@ -326,47 +304,41 @@ summary:hover { color: #fff; }
   <details><summary>Read the whole call</summary><ol id="talk"></ol></details>
 </div></section>
 
+<section id="inside"><div class="wrap two">
+  <div>
+    <h2>What's inside</h2>
+    <p class="lead">The parts a call runs through, in order. Tap one to see what it does and what else fits there.</p>
+    <div class="switch" role="group" aria-label="How Vaani hears and speaks">
+      <button type="button" id="one">One model</button><button type="button" id="three">Three models</button>
+    </div>
+    <p id="engineNote"></p>
+  </div>
+  <div id="parts"></div>
+</div></section>
+
 <section id="dashboard"><div class="wrap">
-  <h2>Every call ends as one line your team can act on</h2>
-  <p class="lead">The dashboard shows who wants to buy, who to call back, and who must not be called again. The rows below are sample data.</p>
-  <div class="board" tabindex="0" role="region" aria-label="Sample dashboard"><table>
+  <h2>Every call ends as one line</h2>
+  <p class="lead">Who wants to buy, who to call back, and who must not be called again. These rows are sample data.</p>
+  <table>
     <thead><tr><th>Customer</th><th>Result</th><th>What they said</th><th>Next step</th></tr></thead>
     <tbody id="rows">
-      <tr class="order"><td>Hardware shop, Indore</td><td><span class="tag order">Wants to order</span></td><td>Liked the sample. Wants 2.5 mm house wire in 90 m bundles.</td><td>Sales team calls today</td></tr>
-      <tr class="sample"><td>Electrical store, Gwalior</td><td><span class="tag sample">Asked for a sample</span></td><td>Sells a local brand and will compare quality.</td><td>Send price list and sample</td></tr>
-      <tr class="callback"><td>Contractor, Bhopal</td><td><span class="tag callback">Call back</span></td><td>On a site visit, free after 6 pm.</td><td>Call again in the evening</td></tr>
-      <tr class="dnc"><td>Retailer, Jhansi</td><td><span class="tag dnc">Do not call</span></td><td>Asked not to be called again.</td><td>Never call this number</td></tr>
-    </tbody></table></div>
+      <tr><td>Hardware shop, Indore</td><td><span class="tag order">Wants to order</span></td><td>Liked the sample. Wants 2.5 mm house wire.</td><td>Sales team calls today</td></tr>
+      <tr><td>Electrical store, Gwalior</td><td><span class="tag sample">Asked for a sample</span></td><td>Sells a local brand, will compare quality.</td><td>Send price list and sample</td></tr>
+      <tr><td>Contractor, Bhopal</td><td><span class="tag callback">Call back</span></td><td>On a site visit, free after 6 pm.</td><td>Call again in the evening</td></tr>
+      <tr><td>Retailer, Jhansi</td><td><span class="tag dnc">Do not call</span></td><td>Asked not to be called again.</td><td>Never call this number</td></tr>
+    </tbody></table>
 </div></section>
 
-<section id="onboarding"><div class="wrap">
-  <h2>What works now, and what we connect for you</h2>
+<section id="begin"><div class="wrap">
+  <h2>How to start</h2>
   <p class="lead">Vaani is new and is taking its first businesses.</p>
-  <div class="cols">
-    <div><h3>Working today</h3><ul>
-      <li>Live conversations in nine languages</li>
-      <li>Answers from your own product information</li>
-      <li>Remembers the customer's earlier calls</li>
-      <li>Summary and dashboard after every call</li>
-      <li>Marks "do not call" at once</li></ul></div>
-    <div class="later"><h3>Connected during your onboarding</h3><ul>
-      <li>Calls to real phone numbers</li>
-      <li>Price lists and messages on WhatsApp</li>
-      <li>Your products, common questions and call goal</li></ul></div>
-  </div>
-  <h2 class="next">How onboarding goes</h2>
   <ol id="path">
     <li><b>You tell us</b>What you sell, what customers ask, and what a good call should achieve.</li>
-    <li><b>We set up your agent</b>With its own voice, languages, facts and rules.</li>
-    <li><b>You test it</b>You play the customer until you are happy with it.</li>
-    <li><b>It starts calling</b>We connect phone and WhatsApp, and you watch the dashboard.</li>
+    <li><b>We set it up</b>Its own voice, languages, facts and rules.</li>
+    <li><b>You test it</b>You play the customer until you are happy.</li>
+    <li><b>It starts calling</b>We connect your phone line and WhatsApp at this point.</li>
   </ol>
-</div></section>
-
-<section class="end"><div class="wrap">
-  <h2>Want it to call your customers?</h2>
-  <p class="lead">Try it once, then tell us about your business.</p>
-  <a class="btn" href="#hero">Try Vaani</a> <a class="btn quiet" data-contact hidden>Contact us</a>
+  <div class="go"><a class="btn" href="#hero">Try Vaani</a><a class="btn quiet" data-contact hidden>Contact us</a></div>
 </div></section>
 </main>
 <footer><div class="wrap">Vaani (वाणी) means voice.</div></footer>
@@ -398,7 +370,7 @@ const centre = (how = still ? 'instant' : 'smooth') => {
 for (const code of codes) {
   const label = el('label'), radio = el('input', 'sr');
   radio.type = 'radio'; radio.name = 'language'; radio.value = code; radio.checked = code === HOME;
-  radio.onchange = () => { chosen = code; clearTimeout(turning); showLanguage(code); centre(); };
+  radio.onchange = () => { chosen = code; clearTimeout(turning); showLanguage(code); centre(); setSampleLanguage(code); };
   const own = el('span', '', OWN_NAME[code]);
   own.lang = code;
   label.append(radio, own);
@@ -410,9 +382,10 @@ rail.onscroll = () => {
   returning = setTimeout(() => { if (!(matchMedia('(hover: hover)').matches && rail.parentNode.matches(':hover'))) centre(); }, 3500);
 };
 rail.parentNode.onmouseleave = () => rail.onscroll();
-$('left').onclick = () => rail.scrollBy({ left: -240, behavior: still ? 'instant' : 'smooth' });
-$('right').onclick = () => rail.scrollBy({ left: 240, behavior: still ? 'instant' : 'smooth' });
-centre('instant');
+$('left').onclick = () => rail.scrollBy({ left: -200, behavior: still ? 'instant' : 'smooth' });
+$('right').onclick = () => rail.scrollBy({ left: 200, behavior: still ? 'instant' : 'smooth' });
+new ResizeObserver(() => centre('instant')).observe(rail);     // turned phone, resized window
+document.fonts.ready.then(() => centre('instant'));
 
 /* The headline rests on English, shows one other language for a moment, and comes back. */
 const others = codes.filter((c) => c !== HOME);
@@ -428,14 +401,19 @@ const asContact = (a) => { a.href = CONFIG.contact; a.target = '_blank'; a.rel =
 if (CONFIG.contact) document.querySelectorAll('[data-contact]').forEach(asContact);
 
 /* ---- the call ---- */
-let pc, mic, call, clock, audioContext, drawing;
+let pc, mic, call, clock, audioContext, drawing, heard;        // heard: the visitor's voice reached us
 const view = (name) => {           // start | call | after
   $('start').hidden = $('fine').hidden = name !== 'start';
   $('call').hidden = name !== 'call';
-  $('other').textContent = name === 'call' ? 'You' : 'Customer';
+  $('key').hidden = name !== 'call';                      // the two colours need names only while two people talk
   $('after').hidden = name !== 'after';
   $('hero').classList.toggle('busy', name !== 'start');   // small headline, so the captions stay in view
-  if (name === 'start') centre('instant');                // a hidden bar loses its position
+  $('try').textContent = 'Try Vaani';
+  $('play').disabled = name === 'call'; playLabel();      // Vaani would hear the sample and answer it
+  clearTimeout(turning);
+  if (name === 'start') { if (moving && chosen === HOME) rest(); return; }
+  if (name === 'call') scrollTo({ top: 0, behavior: 'instant' });   // or a scrolled page hides End call under the header
+  $(name).focus({ preventScroll: true });                 // the button that had the focus is gone now
 };
 const minutes = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const hangUp = () => {
@@ -449,7 +427,8 @@ const hangUp = () => {
 };
 const fail = (message) => {
   hangUp(); call = null; view('start');
-  $('error').textContent = message; $('error').hidden = false; $('try').disabled = false;
+  $('error').textContent = message; $('error').hidden = false;
+  $('try').disabled = false; $('try').focus({ preventScroll: true });
 };
 
 const CARDS = {                    // what the agent can open with its show_on_screen tool
@@ -458,12 +437,16 @@ const CARDS = {                    // what the agent can open with its show_on_s
   integrations: ['Phone and WhatsApp', 'Both are connected during onboarding.'],
   onboarding: ['Onboarding', 'You share your products and common questions, we set up your agent, you test it, then it starts calling.'],
 };
-const add = (node) => { $('lines').append(node); $('lines').scrollTop = $('lines').scrollHeight; };
+const grow = (change) => {          // keep the newest line in view, unless the visitor scrolled up to read
+  const box = $('lines'), atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+  change();
+  if (atEnd) box.scrollTop = box.scrollHeight;
+};
+const add = (node) => grow(() => $('lines').append(node));
 const addLine = (speaker, text) => {
   const last = $('lines').lastElementChild;
   if (last && last.dataset.speaker === speaker) {      // same speaker goes on: one paragraph
-    last.lastChild.textContent += ' ' + text;
-    $('lines').scrollTop = $('lines').scrollHeight;
+    grow(() => { last.lastChild.textContent += ' ' + text; });
     return;
   }
   const line = el('div', 'line ' + speaker);
@@ -481,7 +464,7 @@ const onMessage = (raw) => {
   let m;
   try { m = JSON.parse(raw); } catch { return; }
   if (m.type === 'caption') $('state').textContent = 'Live';
-  if (m.type === 'caption') addLine(m.speaker === 'agent' ? 'agent' : 'customer', m.text);
+  if (m.type === 'caption') { heard ||= m.speaker !== 'agent'; addLine(m.speaker === 'agent' ? 'agent' : 'customer', m.text); }
   else if (m.type === 'card' && CARDS[m.card]) addCard(...CARDS[m.card]);
   else if (m.type === 'contact' && CONFIG.contact)
     addCard('Bring Vaani to your business', 'Send us a message and we take it from there.', asContact(el('a', 'btn', 'Contact us')));
@@ -491,10 +474,8 @@ const onMessage = (raw) => {
 
 /* Both voices in one strip, in their own colours. The hall behind listens to the same numbers. */
 const draw = (remote, local) => {
-  const canvas = $('wave'), ratio = devicePixelRatio || 1, bars = 48;
-  canvas.width = canvas.clientWidth * ratio;
-  canvas.height = canvas.clientHeight * ratio;
-  const g = canvas.getContext('2d'), levels = new Array(bars).fill(0), data = new Uint8Array(remote.fftSize);
+  const canvas = $('wave'), bars = 48;
+  const levels = new Array(bars).fill(0), data = new Uint8Array(remote.fftSize);
   const agent = `rgb(${ROLE.agent})`, you = `rgb(${ROLE.customer})`;
   const loudness = (a) => {
     a.getByteTimeDomainData(data);
@@ -511,13 +492,12 @@ const draw = (remote, local) => {
     live = { agent: a >= y ? Math.min(1, a * 4.5) : 0, customer: a < y ? Math.min(1, y * 4.5) : 0 };
     levels.push(Math.max(live.agent, live.customer) * (a >= y ? 1 : -1));
     levels.shift();
-    g.clearRect(0, 0, canvas.width, canvas.height);
-    const step = canvas.width / bars, width = step * .42;
+    const g = brush(canvas), tall = canvas.clientHeight, step = canvas.clientWidth / bars, width = step * .42;
     levels.forEach((v, i) => {
-      const h = Math.max(width, Math.abs(v) * canvas.height * .82);
-      g.fillStyle = v >= 0 ? agent : you;
+      const h = Math.max(width, Math.abs(v) * tall * .82);
+      g.fillStyle = Math.abs(v) < .06 ? '#777' : v > 0 ? agent : you;   // silence belongs to nobody
       g.globalAlpha = .3 + .7 * i / bars;
-      g.fillRect(i * step + (step - width) / 2, (canvas.height - h) / 2, width, h);
+      g.fillRect(i * step + (step - width) / 2, (tall - h) / 2, width, h);
     });
   };
   drawing = requestAnimationFrame(frame);
@@ -536,18 +516,23 @@ const startClock = () => {
   clock = setInterval(() => { $('timer').textContent = minutes(Math.max(0, (end - Date.now()) / 1000)); }, 250);
 };
 
+// Links opened from Instagram or LinkedIn run in that app's own small browser, which may have no microphone.
+const IN_APP = /Instagram|FBAN|FBAV|LinkedInApp/.test(navigator.userAgent);
+const OPEN_OUTSIDE = 'This app\u2019s built-in browser did not give Vaani the microphone. Open this page in Chrome or Safari: use the menu at the top, then \u201cOpen in browser\u201d.';
 $('try').onclick = async () => {
   $('error').hidden = true; $('try').disabled = true;
   clearTimeout(turning); showLanguage(chosen); audio.pause();
-  if (!navigator.mediaDevices) return fail('This browser cannot use the microphone here. Open the page in Chrome, Edge or Safari.');
+  if (!navigator.mediaDevices) return fail(IN_APP ? OPEN_OUTSIDE : 'This browser cannot use the microphone here. Open the page in Chrome, Edge or Safari.');
+  $('try').textContent = 'Allow the microphone';
   audioContext = new AudioContext();                    // created on the click, or phones keep it silent
+  audioContext.resume().catch(() => {});
   try {
     mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
   } catch (e) {
-    return fail(e.name === 'NotFoundError' ? 'No microphone found. Plug one in and try again.'
+    return fail(IN_APP ? OPEN_OUTSIDE : e.name === 'NotFoundError' ? 'No microphone found. Plug one in and try again.'
       : 'Vaani needs your microphone. Allow it in the browser, then press Try Vaani again.');
   }
-  $('lines').replaceChildren();
+  $('lines').replaceChildren(); $('lines').lang = chosen; heard = false;
   $('state').textContent = 'Connecting';
   $('call').classList.remove('on');
   $('timer').textContent = minutes(CONFIG.maxSeconds);
@@ -557,7 +542,10 @@ $('try').onclick = async () => {
   const channel = conn.createDataChannel('vaani');
   channel.onmessage = (e) => onMessage(e.data);
   channel.onclose = () => { if (conn === pc) finish(); };   // Vaani hung up
-  const keepAlive = setInterval(() => { if (channel.readyState === 'open') channel.send('ping'); }, 1000);
+  const keepAlive = setInterval(() => {
+    if (channel.readyState === 'open') channel.send('ping');
+    if (channel.readyState === 'closed') clearInterval(keepAlive);
+  }, 1000);
   mic.getTracks().forEach((t) => conn.addTrack(t, mic));
   conn.ontrack = (e) => {
     if (conn !== pc) return;
@@ -611,9 +599,10 @@ const showSummary = (s) => {
   if (tags.childElementCount) box.append(tags);
   const list = el('dl');
   for (const [name, value] of [['Business', s.business_type], ['Wants called', s.wants_called],
-    ['Asked about', (s.questions || []).join(', ')], ['Next step', s.next_step]])
+    ['Asked about', (s.questions || []).join('\n')], ['Next step', s.next_step]])
     if (value) list.append(el('dt', '', name), el('dd', '', value));
   if (list.childElementCount) box.append(list);
+  if (!heard) box.append(el('p', 'hint', 'Did you speak? Then your microphone did not reach us. Check which microphone is on, and try again.'));
 };
 const finish = async () => {
   if (!pc) return;
@@ -626,36 +615,39 @@ const finish = async () => {
     await new Promise((r) => setTimeout(r, 1000));
     if ($('after').hidden) return;                      // they already started another call
     const r = await fetch('/api/try/' + id).then((x) => x.ok ? x.json() : { status: 'done' }).catch(() => ({}));
+    if ($('after').hidden) return;                      // ... or while we asked: this result must not touch the new call
     if (r.status === 'done') return r.error ? fail(r.error) : showSummary(r.summary);
   }
   showSummary(null);
 };
 $('stop').onclick = finish;
 $('again').onclick = () => { view('start'); $('try').click(); };
-window.addEventListener('pagehide', hangUp);
+window.addEventListener('pagehide', () => {            // the Back button can bring this page back as it was left
+  if ($('call').hidden) return;
+  hangUp(); call = null; view('start'); $('try').disabled = false;
+});
 
-/* ---- motion: everything that moves follows a real call, and one button stops all of it ---- */
+/* ---- motion: what moves follows a voice, and one button stops all of it ---- */
 const ROLE = { agent: '255 138 76', customer: '124 196 255' };      // the same two colours as in the CSS
-const KIND = { tool: '255 255 255', order: '61 220 132', sample: '255 221 102', dnc: '255 92 108' };
 let moving = !still, live = null, recorded = null;                  // live: loudness of a call now; recorded: a sample call
-const fit = (c) => {
-  const r = devicePixelRatio || 1;
-  c.width = c.clientWidth * r; c.height = c.clientHeight * r;
-};
 const brush = (c) => {
-  const r = devicePixelRatio || 1, g = c.getContext('2d');
+  const r = devicePixelRatio || 1, g = c.getContext('2d'), w = Math.round(c.clientWidth * r), h = Math.round(c.clientHeight * r);
+  if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }   // new size, or moved to a screen with another scale
   g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, c.clientWidth, c.clientHeight);
   return g;
 };
 const turnAt = (s, t) => s.transcript.findLast((x) => x.start <= t) || s.transcript[0];
 const loudAt = (s, t) => parseInt(s.levels[Math.floor(t * 10)] || '0', 36) / 35;
 
-/* The hall behind the headline: Vaani's voice runs down the left wall, the customer's down the right. */
+/* The hall behind the headline: Vaani's voice runs down the left wall, the customer's down the right.
+   With nobody talking it follows a sample call, at half the light. */
 const hall = $('bars'), trail = { agent: [], customer: [] };
 const hear = (now) => {
   const v = { agent: 0, customer: 0 };
-  if (live) Object.assign(v, live);
-  else if (recorded && moving) { const t = now / 1000 % (recorded.seconds + 2); v[turnAt(recorded, t).speaker] = loudAt(recorded, t); }
+  if (!moving) ;                                                    // stopped: what is lit fades out
+  else if (live) Object.assign(v, live);
+  else if (sample && !audio.paused) v[turnAt(sample, at).speaker] = loudAt(sample, at) * .5;
+  else if (recorded) { const t = now / 1000 % (recorded.seconds + 2); v[turnAt(recorded, t).speaker] = loudAt(recorded, t) * .5; }
   for (const role in trail) {
     trail[role].unshift(Math.max(v[role], (trail[role][0] || 0) * .84));   // quick up, slow down, like a VU meter
     trail[role].length = Math.min(trail[role].length, 60);
@@ -675,7 +667,7 @@ const drawHall = () => {
     const far = (i + .5) / n, v = trail[role][i * 2] || 0;          // the sound needs time to reach the near pillars
     const tall = h * (.06 + .7 * far ** 1.7) * (.84 + .12 * Math.sin(i * 1.9) + .2 * v);
     const x = w / 2 + side * (i + .5) * step, left = x - step * .31, top = h - tall;
-    for (const [rgb, power] of [['255 255 255', .035 + .1 * far], [ROLE[role], v * (.16 + .4 * far)]]) {
+    for (const [rgb, power] of [['255 255 255', .025 + .07 * far], [ROLE[role], v * (.16 + .4 * far)]]) {
       const light = g.createLinearGradient(0, top, 0, h);
       light.addColorStop(0, `rgb(${rgb} / ${power})`); light.addColorStop(1, `rgb(${rgb} / 0)`);
       g.fillStyle = light; g.fillRect(left, top, step * .62, tall);
@@ -684,41 +676,55 @@ const drawHall = () => {
   }
 };
 
-/* The sample player: hear the call, read it in English, see what Vaani does in the background. */
-const sound = $('sound'), audio = new Audio();
+/* ---- sample calls: three stories, each recorded in every language; a language is loaded when it is chosen ---- */
+const STORIES = { 'new-shop': 'First call', 'follow-up': 'Second call', 'do-not-call': 'Do not call' };
+const sound = $('sound'), audio = new Audio(), shelf = {};          // shelf: language -> its calls
 audio.preload = 'none';
-let sample = null, at = 0, lineShown = null, touched = false;       // touched: the visitor took over, no silent preview
+let sample = null, at = 0, lineShown = null;
 const drawSound = () => {
   if (!sample) return;
   const g = brush(sound), w = sound.clientWidth, h = sound.clientHeight, n = Math.floor(w / 5), mid = h / 2;
   for (let i = 0; i < n; i++) {
     const t = i / n * sample.seconds, v = loudAt(sample, t), tall = Math.max(2, v * h * .86);
-    g.fillStyle = `rgb(${ROLE[turnAt(sample, t).speaker]} / ${t <= at ? 1 : .3})`;
-    g.fillRect(i * 5, mid - tall / 2, 3, tall);
+    g.fillStyle = `rgb(${ROLE[turnAt(sample, t).speaker]} / ${t <= at ? 1 : .42})`;
+    g.fillRect(i * 5, mid - tall / 2, 2.5, tall);
   }
-  g.fillStyle = '#fff'; g.fillRect(at / sample.seconds * w, 0, 1.5, h);
+  if (at > 0) { g.fillStyle = '#fff'; g.fillRect(at / sample.seconds * w, 0, 1.5, h); }
+};
+const words = (line) => {                                            // English first; the spoken words below, marked with their language
+  if (sample.language === 'en-IN') return [el('p', 'meaning', line.text)];
+  const own = el('p', 'own', line.text);
+  own.lang = sample.language;
+  return [el('p', 'meaning', line.en), own];
 };
 const showMoment = () => {
   const line = turnAt(sample, at);
   if (line !== lineShown) {
     lineShown = line;
-    const english = el('p', 'meaning', line.en), own = el('p', 'own', line.text);
     $('now').className = line.speaker;
-    $('now').replaceChildren(el('small', '', line.speaker === 'agent' ? 'Vaani' : 'Shop owner'), english, own);
-    for (const li of $('talk').children) li.classList.toggle('on', li.line === line);
+    $('now').replaceChildren(el('small', '', line.speaker === 'agent' ? 'Vaani' : 'Shop owner'), ...words(line));
+    for (const li of $('talk').children) {
+      li.classList.toggle('on', li.line === line);
+      if (li.line === line) $('talk').scrollTo({ top: li.offsetTop - 40, behavior: moving && at > 0 ? 'smooth' : 'instant' });
+    }
   }
   for (const li of $('did').children) li.classList.toggle('on', at >= li.from);
   $('time').textContent = `${minutes(at)} / ${minutes(sample.seconds)}`;
   $('seek').value = at; $('seek').setAttribute('aria-valuetext', minutes(at));
   drawSound();
 };
-const playLabel = () => { $('play').textContent = audio.paused ? (at > 0 && touched ? 'Play' : 'Play with sound') : 'Pause'; };
-const goTo = (t) => { touched = true; at = t; audio.currentTime = t; showMoment(); playLabel(); };
+const playLabel = () => {
+  $('play').classList.toggle('on', !audio.paused);
+  $('play').setAttribute('aria-label', audio.paused ? 'Play the call' : 'Pause');
+  $('play').title = $('play').disabled ? 'You are in a call' : '';
+};
+const goTo = (t) => { at = t; audio.currentTime = t; showMoment(); };
+const start = () => { if ($('call').hidden) audio.play().catch(playLabel); };
 const pick = (s) => {
   audio.pause(); audio.src = '/audio/' + s.file;
+  audio.currentTime = 0;                                             // a position set before loading outlives the old file
   sample = s; at = 0; lineShown = null;
-  for (const b of $('tabs').children) b.setAttribute('aria-pressed', b.sample === s);
-  $('about').textContent = s.about;
+  for (const b of $('tabs').children) b.setAttribute('aria-pressed', b.story === s.story);
   $('seek').max = s.seconds;
   $('did').replaceChildren(...s.transcript.filter((t) => t.event).map((t) => {
     const li = el('li', t.event.kind, t.event.text);
@@ -727,68 +733,131 @@ const pick = (s) => {
   }));
   $('talk').replaceChildren(...s.transcript.map((t) => {
     const li = el('li', t.speaker), b = el('button', '', minutes(t.start));
-    b.type = 'button'; b.setAttribute('aria-label', 'Play from ' + minutes(t.start)); b.onclick = () => { goTo(t.start); audio.play().catch(playLabel); };
-    const words = el('div'); words.append(el('small', '', t.speaker === 'agent' ? 'Vaani' : 'Shop owner'), el('p', '', t.en), el('p', 'own', t.text));
-    li.append(b, words); li.line = t;
+    b.type = 'button'; b.setAttribute('aria-label', 'Play from ' + minutes(t.start)); b.onclick = () => { goTo(t.start); start(); };
+    const said = el('div'); said.append(el('small', '', t.speaker === 'agent' ? 'Vaani' : 'Shop owner'), ...words(t));
+    said.children[1].className = '';
+    li.append(b, said); li.line = t;
     return li;
   }));
   showMoment(); playLabel();
 };
+const setSampleLanguage = async (code) => {
+  const going = !audio.paused;
+  if (!shelf[code]) {
+    const r = await fetch(`/audio/${code}.json`).catch(() => null);
+    if (!r || !r.ok) { if (sample) $('sampleLanguage').value = sample.language; return; }   // keep what we have
+    shelf[code] = await r.json();
+  }
+  $('sampleLanguage').value = code;
+  recorded = shelf[code].find((s) => s.story === 'follow-up');      // the hall plays this one
+  pick(shelf[code].find((s) => s.story === (sample ? sample.story : 'new-shop')));
+  if (going) start();
+};
+for (const story in STORIES) {
+  const b = el('button', '', STORIES[story]);
+  b.type = 'button'; b.story = story; b.onclick = () => { if (sample) pick(shelf[sample.language].find((s) => s.story === story)); };
+  $('tabs').append(b);
+}
+for (const code of codes) {
+  const o = el('option', '', code === HOME ? 'English' : `${OWN_NAME[code]} (${CONFIG.languages[code]})`);
+  o.value = code; $('sampleLanguage').append(o);
+}
+$('sampleLanguage').onchange = (e) => setSampleLanguage(e.target.value);
+setSampleLanguage('hi-IN').then(() => { if (!sample) $('samples').hidden = $('samplesLink').hidden = true; });
+
 $('play').onclick = () => {
   if (!audio.paused) return audio.pause();
-  if (!touched || at >= sample.seconds - .2) goTo(0);               // the silent preview always starts over with sound
-  audio.play().catch(playLabel);
+  if (at >= sample.seconds - .2) goTo(0);
+  start();
 };
 audio.onplay = audio.onpause = playLabel;
 audio.onended = () => { at = sample.seconds; showMoment(); playLabel(); };
 $('seek').oninput = () => goTo(+$('seek').value);
+$('seek').onkeydown = (e) => {                                       // the slider's own step, 0.1 s, is far too small for a key
+  const by = { ArrowLeft: -5, ArrowDown: -5, ArrowRight: 5, ArrowUp: 5 }[e.key];
+  if (by) { e.preventDefault(); goTo(Math.min(sample.seconds, Math.max(0, at + by))); }
+};
 
+/* ---- what's inside: only parts the code really has. The right-hand word says how far each one is proven. ---- */
+const DEMO = 'In this demo', TESTED = 'Tested in calls', READY = 'Supported', LATER = 'At onboarding';
+const PARTS = {
+  line: ['Talks through', [['Your browser', DEMO, 'You speak through this page. Nothing to install.'],
+    ['Phone, through Voicelink', LATER, 'An Indian phone line, so it can call real numbers.']]],
+  live: ['Hears, thinks and speaks', [['Gemini 3.8 Live', DEMO, 'Google\u2019s voice model. It listens to the sound itself and answers with sound.'],
+    ['Gemini 4 Live', TESTED, 'The newer version. We have tried it in one call so far.']]],
+  ears: ['Hears', [['Sarvam Saaras v4', TESTED, 'Turns speech into text. Made in India, for Indian languages.'],
+    ['Deepgram Nova 3', READY, 'Another speech to text service. Built in, not tried in a call yet.']]],
+  brain: ['Thinks', [['GPT-6 Luna', READY, 'Reads the text and decides what to say. It also writes the summaries.'],
+    ['GPT-4.1 mini', TESTED, 'The one our first test calls used.'],
+    ['Gemini 3.8 Flash', READY, 'Google\u2019s fast text model. Built in, not tried in a call yet.']]],
+  mouth: ['Speaks', [['Sarvam Bulbul v3', TESTED, 'Reads the answer out in an Indian voice.'],
+    ['Cartesia Sonic 3.6', TESTED, 'Another voice, for comparing quality.']]],
+  memory: ['Remembers', [['Postgres', TESTED, 'Keeps what each customer said, so the next call continues from there. This demo keeps no memory of you.']]],
+  notes: ['Writes the summary', [['GPT-6 Luna', DEMO, 'Reads the finished call and fills in the result, the interest and the next step.']]],
+};
+const ENGINES = {
+  one: [['line', 'live', 'memory', 'notes'], 'One model hears, thinks and speaks. It answers faster in our tests and speaks nine languages.'],
+  three: [['line', 'ears', 'brain', 'mouth', 'memory', 'notes'], 'Speech to text, text to answer, answer to speech. Each part can be changed on its own. Hindi only for now.'],
+};
+const partBox = (id, i) => {
+  const [does, choices] = PARTS[id], box = el('div', 'part'), name = el('span', 'name'), state = el('span', 'state'), note = el('p', 'note');
+  const show = (n) => { name.replaceChildren(el('b', '', choices[n][0])); state.textContent = choices[n][1]; note.textContent = choices[n][2]; };
+  const open = () => { for (const b of $('parts').children) b.classList.toggle('open', b === box); };
+  const control = el(choices.length > 1 ? 'select' : 'button');      // the phone's or the PC's own list, laid over the box
+  control.setAttribute('aria-label', does);
+  if (choices.length > 1) {
+    box.classList.add('more');
+    choices.forEach((c, n) => { const o = el('option', '', `${c[0]}: ${c[1].toLowerCase()}`); o.value = n; control.append(o); });
+    control.onchange = () => { show(+control.value); open(); };
+  } else { control.type = 'button'; control.textContent = choices[0][0]; }
+  control.onfocus = control.onclick = open;
+  box.style.setProperty('--i', i);
+  box.append(el('span', 'what', does), name, state, note, control);
+  show(0);
+  return box;
+};
+const setEngine = (id) => {
+  const [parts, note] = ENGINES[id];
+  for (const e in ENGINES) $(e).setAttribute('aria-pressed', e === id);
+  $('engineNote').textContent = note;
+  $('parts').style.setProperty('--n', parts.length);
+  $('parts').replaceChildren(...parts.map(partBox));
+  $('parts').children[1].classList.add('open');
+};
+for (const e in ENGINES) $(e).onclick = () => setEngine(e);
+setEngine('one');
+
+/* ---- one clock for everything that is drawn ---- */
 const seen = new Set();                                              // draw only what is on the screen
 const watch = new IntersectionObserver((list) => { for (const e of list) seen[e.isIntersecting ? 'add' : 'delete'](e.target); });
-watch.observe(hall); watch.observe($('player'));
-new ResizeObserver(() => { fit(hall); drawHall(); }).observe(hall);
-new ResizeObserver(() => { fit(sound); drawSound(); }).observe(sound);
+watch.observe(hall);
+new ResizeObserver(drawHall).observe(hall);
+new ResizeObserver(drawSound).observe(sound);
 let drawn = 0;
 requestAnimationFrame(function frame(now) {
   requestAnimationFrame(frame);
-  const passed = now - drawn;
-  if (passed < 32) return;                                           // 30 a second is enough and saves the battery
+  if (now - drawn < 32) return;                                      // 30 a second is enough and saves the battery
   drawn = now;
   const quiet = !trail.agent.some((v) => v > .01) && !trail.customer.some((v) => v > .01);
-  if (seen.has(hall) && (moving || live || !quiet)) { hear(now); drawHall(); }
-  if (!sample || !seen.has($('player'))) return;
-  if (!audio.paused) { at = audio.currentTime; showMoment(); }
-  else if (moving && !touched) { at += Math.min(passed, 100) / 1000; if (at > sample.seconds + 3) at = 0; at <= sample.seconds && showMoment(); }
+  if (seen.has(hall) && (moving || !quiet)) { hear(now); drawHall(); }
+  if (sample && !audio.paused) { at = audio.currentTime; showMoment(); }
 });
 
 /* Rows and steps arrive once, when they are first seen. */
 const arrive = new IntersectionObserver((list) => {
   for (const e of list) if (e.isIntersecting) { e.target.classList.remove('wait'); arrive.unobserve(e.target); }
-}, { threshold: .25 });
+}, { rootMargin: '0px 0px -20% 0px' });                             // not a share of the element: zoomed in, that is never reached
 if (moving) for (const id of ['rows', 'path']) { $(id).classList.add('wait'); arrive.observe($(id)); }
 
 const setMoving = (on) => {
   moving = on;
-  $('motion').textContent = on ? 'Stop animation' : 'Play animation';
+  $('motion').setAttribute('aria-label', on ? 'Stop the animation' : 'Play the animation'); $('motion').title = on ? 'Stop the animation' : 'Play the animation';
   document.body.classList.toggle('still', !on);
-  clearTimeout(turning);
-  if (on && chosen === HOME) rest(); else showLanguage(chosen);
+  clearTimeout(turning); showLanguage(chosen);
+  if (on && chosen === HOME && !$('start').hidden) rest();
 };
 $('motion').onclick = () => setMoving(!moving);
 setMoving(moving);
-
-const noSamples = () => { $('samples').hidden = $('samplesLink').hidden = true; };
-fetch('/audio/samples.json').then((r) => r.ok ? r.json() : []).then((samples) => {
-  if (!samples.length) return noSamples();
-  for (const s of samples) {
-    const b = el('button', '', s.title), tags = el('span');
-    b.type = 'button'; b.sample = s; b.onclick = () => { touched = true; pick(s); };
-    tags.append(el('b', 'tag', s.language), el('b', 'tag ' + s.kind, s.result));
-    b.append(tags); $('tabs').append(b);
-  }
-  recorded = samples.find((s) => s.kind === 'order') || samples[0];  // the hall plays this one
-  pick(samples[0]);
-}).catch(noSamples);
 </script>
 </body>
 </html>

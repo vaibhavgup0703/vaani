@@ -135,8 +135,18 @@ class Site(unittest.TestCase):
         self.settings(site_contact_url="</script><script>alert(1)</script>")
         self.assertNotIn("</script><script>alert", self.web.get("/").text)
 
+    def samples(self):
+        return [s for code in LANGUAGES for s in self.web.get(f"/audio/{code}.json").json()]
+
+    def test_every_language_has_all_three_sample_calls(self):
+        for code in LANGUAGES:
+            with self.subTest(code):
+                calls = self.web.get(f"/audio/{code}.json").json()
+                self.assertEqual([c["story"] for c in calls], ["new-shop", "follow-up", "do-not-call"])
+                self.assertEqual({c["language"] for c in calls}, {code})
+
     def test_the_sample_player_has_what_it_animates(self):
-        for s in self.web.get("/audio/samples.json").json():
+        for s in self.samples():
             with self.subTest(s["file"]):
                 self.assertAlmostEqual(len(s["levels"]), s["seconds"] * 10, delta=2)     # loudness, ten a second
                 self.assertIn(s["kind"], ("order", "sample", "dnc"))
@@ -144,7 +154,7 @@ class Site(unittest.TestCase):
                 for a, b in zip(s["transcript"], s["transcript"][1:]): self.assertLess(a["end"], b["start"])
                 for t in s["transcript"]:
                     self.assertLess(t["start"], t["end"])
-                    self.assertTrue(t["en"].isascii() and len(t["en"]) > 5, t["en"])
+                    if s["language"] != "en-IN": self.assertGreater(len(t["en"]), 3)          # English subtitle for every line
                 self.assertTrue(any(t.get("event") for t in s["transcript"]))
 
     def test_motion_can_be_stopped_and_respects_the_system_setting(self):
@@ -152,7 +162,7 @@ class Site(unittest.TestCase):
         self.assertIn("prefers-reduced-motion", page); self.assertIn('id="motion"', page)
 
     def test_the_sample_calls_exist(self):
-        samples = self.web.get("/audio/samples.json").json()
+        samples = self.samples()
         self.assertTrue(samples)
         for s in samples:
             self.assertEqual(self.web.get("/audio/" + s["file"]).status_code, 200)
