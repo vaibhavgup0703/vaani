@@ -18,10 +18,17 @@ On Cloudflare choose "DNS only" (grey cloud): through the proxy all visitors sha
     git archive --format=tar.gz -o "$env:TEMP\vaani-site.tar.gz" HEAD run_site.py requirements-site.txt vaani site tenants/vaani deploy
     scp -i "$HOME\.ssh\vaani_oracle" "$env:TEMP\vaani-site.tar.gz" ubuntu@SERVER_IP:
 
-**5. Install** (the script asks for the Gemini and OpenAI keys):
+**5. Telegram bot for the contact form** (optional, 2 minutes): in Telegram open **@BotFather**, send `/newbot`,
+pick a name. It answers with a **token**: type it only on the server in step 6, never anywhere else.
+Skipped = contact messages are only saved on the server (`/opt/vaani/data/contact/messages.jsonl`).
+
+**6. Install** (the script asks for the Gemini and OpenAI keys and the Telegram token):
 
     ssh -i "$HOME\.ssh\vaani_oracle" ubuntu@SERVER_IP
     mkdir -p site && tar xzf vaani-site.tar.gz -C site
-    sudo bash site/deploy/setup.sh YOUR_DOMAIN SERVER_IP "https://www.linkedin.com/in/YOUR_PROFILE"
+    sudo bash site/deploy/setup.sh YOUR_DOMAIN SERVER_IP CONTACT_EMAIL TELEGRAM_NAME
 
-**Update:** steps 4 and 5 again. **Log:** `sudo journalctl -u vaani-site -f`. **Stop:** `sudo systemctl stop vaani-site`.
+`CONTACT_EMAIL` and `TELEGRAM_NAME` (the part after `t.me/`) are shown under the contact form.
+
+**Update:** steps 4 and 6 again. **Log:** `sudo journalctl -u vaani-site -f`. **Stop:** `sudo systemctl stop vaani-site`.
+**Test Telegram:** `sudo bash -c 'set -a; . /etc/vaani.env; cd /opt/vaani && .venv/bin/python -m vaani.contact test'`

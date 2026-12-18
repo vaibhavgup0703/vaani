@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Sets up, or updates, the Vaani website on an Ubuntu 24.04 server. Safe to run again.
 # Another website on this server stays as it is: Caddy gets one extra file for our address.
-#   sudo bash setup.sh <domain> <public ip> [contact link]
+#   sudo bash setup.sh <domain> <public ip> [contact email] [telegram name]
 set -euo pipefail
 
 [ "$(id -u)" = 0 ] || { echo "run it with sudo"; exit 1; }
-[ $# -ge 2 ] || { echo "usage: sudo bash setup.sh <domain> <public ip> [contact link]"; exit 1; }
-DOMAIN=$1 PUBLIC_IP=$2 CONTACT=${3:-}
+[ $# -ge 2 ] || { echo "usage: sudo bash setup.sh <domain> <public ip> [contact email] [telegram name]"; exit 1; }
+DOMAIN=$1 PUBLIC_IP=$2 EMAIL=${3:-} TELEGRAM=${4:-}
 APP=/opt/vaani KEYS=/etc/vaani.env
 SRC=$(cd "$(dirname "$0")/.." && pwd)
 
@@ -49,7 +49,25 @@ for key in GEMINI_API_KEY OPENAI_API_KEY; do
   if ! grep -q "^$key=." "$KEYS"; then read -rsp "$key: " value; echo; put "$key" "$value"; fi
 done
 put SITE_PUBLIC_IP "$PUBLIC_IP"
-[ -z "$CONTACT" ] || put SITE_CONTACT_URL "$CONTACT"
+[ -z "$EMAIL" ] || put SITE_CONTACT_EMAIL "$EMAIL"
+[ -z "$TELEGRAM" ] || put SITE_CONTACT_TELEGRAM "${TELEGRAM#@}"
+# Contact-form messages: a Telegram bot from @BotFather. Skipped = they are only saved on this server.
+key_of() { sed -n "s/^$1=//p" "$KEYS"; }
+if [ -z "$(key_of TELEGRAM_BOT_TOKEN)" ]; then
+  read -rsp "TELEGRAM_BOT_TOKEN (from @BotFather; Enter = skip): " value; echo
+  [ -z "$value" ] || put TELEGRAM_BOT_TOKEN "$value"
+fi
+if [ -n "$(key_of TELEGRAM_BOT_TOKEN)" ] && [ -z "$(key_of TELEGRAM_CHAT_ID)" ]; then
+  read -rp "In Telegram, send your bot any message, then press Enter here. " _
+  # The token goes in through the environment, not the command line, where other users could see it.
+  if chat=$(cd "$APP" && TELEGRAM_BOT_TOKEN=$(key_of TELEGRAM_BOT_TOKEN) .venv/bin/python -m vaani.contact chat-id); then
+    put TELEGRAM_CHAT_ID "$chat"
+    (cd "$APP" && TELEGRAM_BOT_TOKEN=$(key_of TELEGRAM_BOT_TOKEN) TELEGRAM_CHAT_ID=$chat .venv/bin/python -m vaani.contact test) || true
+  else
+    echo "Telegram is not connected yet: messages are only saved on this server. Run this script again to retry."
+    echo "A wrong token? Remove it first: sudo sed -i '/^TELEGRAM_BOT_TOKEN=/d' $KEYS"
+  fi
+fi
 
 echo "== 5/6 firewall: web (80, 443) and call audio (UDP)"
 open_port() { iptables -C INPUT "$@" -j ACCEPT 2>/dev/null || iptables -I INPUT 1 "$@" -j ACCEPT; }

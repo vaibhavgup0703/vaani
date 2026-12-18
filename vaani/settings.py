@@ -66,8 +66,12 @@ class Settings:
     webrtc_port: int = field(default_factory=lambda: int(_env("WEBRTC_PORT", "7860")))
 
     # --- Public website (run_site.py) ---
-    # Where "Contact" goes: a LinkedIn profile, a WhatsApp link or mailto:. Empty = the button is hidden.
-    site_contact_url: str = field(default_factory=lambda: _env("SITE_CONTACT_URL"))
+    # Shown under the contact form. Empty = not shown. Telegram: the name after t.me/ (no @).
+    site_contact_email: str = field(default_factory=lambda: _env("SITE_CONTACT_EMAIL"))
+    site_contact_telegram: str = field(default_factory=lambda: _env("SITE_CONTACT_TELEGRAM"))
+    # Where contact-form messages arrive (vaani/contact.py). Empty = they are only saved on the server.
+    telegram_bot_token: str = field(default_factory=lambda: _env("TELEGRAM_BOT_TOKEN"))
+    telegram_chat_id: str = field(default_factory=lambda: _env("TELEGRAM_CHAT_ID"))
     site_max_calls: int = field(default_factory=lambda: int(_env("SITE_MAX_CALLS", "2")))         # at the same time
     site_calls_per_hour: int = field(default_factory=lambda: int(_env("SITE_CALLS_PER_HOUR", "6")))  # per visitor
     site_calls_per_day: int = field(default_factory=lambda: int(_env("SITE_CALLS_PER_DAY", "150")))  # all visitors

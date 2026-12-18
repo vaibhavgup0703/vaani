@@ -10,6 +10,7 @@ stranger has no way to reach another company's agent, prices or calls.
     GET  /audio/<file>      the recorded sample calls
     POST /api/try           start a call: {sdp, language} -> {sdp, type, call}
     GET  /api/try/{call}    that call's summary once it is over (the id is an unguessable secret)
+    POST /api/contact       the "Contact us" form: saved on the server, then sent to our Telegram
     GET  /healthz
 
 Nobody has to say who they are. What protects the Gemini quota instead: a few calls at a time,
@@ -28,13 +29,13 @@ from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from loguru import logger
 from pydantic import BaseModel, Field
 
-from vaani import demo
+from vaani import contact, demo
 from vaani.bot import run_call
 from vaani.captions import hub
 from vaani.settings import LANGUAGES, LIVE_MODEL_CHOICES, ROOT, settings
@@ -131,8 +132,8 @@ async def _housekeeping() -> None:
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     Tenant.load(TENANT_ID)       # fail at start, not on the first visitor's call
-    if not settings.site_contact_url:
-        logger.warning("SITE_CONTACT_URL is not set: the page has no contact button")
+    if not (settings.telegram_bot_token and settings.telegram_chat_id):
+        logger.warning("Telegram is not set up: contact messages are only saved on the server")
     await asyncio.to_thread(warm_up)
     cleaner = asyncio.create_task(_housekeeping())
     yield
@@ -242,6 +243,31 @@ async def call_result(call: str):
     return {"status": r["status"], "summary": r["summary"], "error": r.get("error")}
 
 
+class ContactRequest(BaseModel):
+    # Rough caps only, so a huge body is refused at once; contact.check() holds the real limits.
+    business: str = Field("", max_length=1000)
+    phone: str = Field("", max_length=1000)
+    email: str = Field("", max_length=1000)
+    message: str = Field("", max_length=5000)
+    website: str = Field("", max_length=1000)   # hidden on the page: only a bot fills it in
+
+
+@app.post("/api/contact")
+async def contact_us(body: ContactRequest, request: Request, background: BackgroundTasks):
+    if body.website.strip():
+        return {"ok": True}                     # a bot: it is told yes, and nothing is kept or sent
+    values, errors = contact.check(body.model_dump())
+    if errors:
+        return JSONResponse({"ok": False, "errors": errors}, status_code=400)
+    if refused := contact.admit(request.client.host if request.client else "", time.time()):
+        raise HTTPException(429, refused)
+    item = contact.entry(values)
+    if not await asyncio.to_thread(contact.save, item):
+        raise HTTPException(503, contact.NOT_SAVED)
+    background.add_task(contact.notify, item)   # after the answer: Telegram can take seconds
+    return {"ok": True}
+
+
 @app.get("/healthz")
 async def healthz():
     return {"ok": True, "live_calls": len(_live)}
@@ -250,7 +276,8 @@ async def healthz():
 @app.get("/", response_class=HTMLResponse)
 async def page():
     nonce = secrets.token_urlsafe(16)      # only our own <script>/<style> may run
-    config = {"languages": LANGUAGES, "contact": settings.site_contact_url,
+    config = {"languages": LANGUAGES, "contactEmail": settings.site_contact_email,
+              "contactTelegram": settings.site_contact_telegram,
               "stun": settings.stun_url, "maxSeconds": Tenant.load(TENANT_ID).agent["max_call_seconds"]}
     # "<" is escaped so no value can close the <script> tag it is printed in.
     html = (SITE / "index.html").read_text(encoding="utf-8") \

@@ -11,10 +11,12 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
+import httpx
 from fastapi.testclient import TestClient
+from loguru import logger
 
 import run_site
-from vaani import bot, demo, postcall, profiles, prompt
+from vaani import bot, contact, demo, postcall, profiles, prompt
 from vaani.settings import LANGUAGES, ROOT, settings
 from vaani.tenant import CallState, Lead, Tenant
 
@@ -55,7 +57,8 @@ class Site(unittest.TestCase):
 
     def settings(self, **changed):
         base = {k: getattr(settings, k) for k in ("site_max_calls", "site_calls_per_hour", "site_calls_per_day",
-                                                  "site_contact_url", "site_public_ip", "stun_url", "demo_calls_dir")}
+                                                  "site_contact_email", "site_contact_telegram", "site_public_ip",
+                                                  "stun_url", "demo_calls_dir")}
         p = mock.patch.object(run_site, "settings", SimpleNamespace(**(base | changed)))
         p.start()
         self.addCleanup(p.stop)
@@ -66,7 +69,7 @@ class Site(unittest.TestCase):
     # ---- what a stranger can reach
     def test_only_these_addresses_exist(self):
         paths = {r.path for r in run_site.app.routes}
-        self.assertEqual(paths, {"/", "/audio", "/api/try", "/api/try/{call}", "/healthz"})
+        self.assertEqual(paths, {"/", "/audio", "/api/try", "/api/try/{call}", "/api/contact", "/healthz"})
         for private in ("/calls", "/sales", "/api/calls", "/api/offer", "/docs", "/openapi.json"):
             self.assertEqual(self.web.get(private).status_code, 404, private)
 
@@ -132,8 +135,20 @@ class Site(unittest.TestCase):
         self.assertIn("const HOME = 'en-IN'", page)
 
     def test_a_setting_cannot_close_the_script_tag(self):
-        self.settings(site_contact_url="</script><script>alert(1)</script>")
+        self.settings(site_contact_email="</script><script>alert(1)</script>")
         self.assertNotIn("</script><script>alert", self.web.get("/").text)
+
+    def test_the_contact_form_is_on_the_page_and_no_phone_number_of_ours(self):
+        self.settings(site_contact_email="hello@example.com", site_contact_telegram="example_bot")
+        page = self.web.get("/").text
+        for part in ('id="contactForm"', 'name="business"', 'name="phone"', 'name="email"', 'maxlength="500"',
+                     'name="website"', 'id="messageCount"', "fetch('/api/contact'"):
+            self.assertIn(part, page)
+        config = json.loads(re.search(r"const CONFIG = (.*);\n", page)[1])
+        self.assertEqual((config["contactEmail"], config["contactTelegram"]), ("hello@example.com", "example_bot"))
+        self.assertNotIn("tel:", page)
+        mobiles = set(re.findall(r"(?<!\d)[6-9]\d{4} ?\d{5}(?!\d)", page))
+        self.assertEqual(mobiles, {"98765 43210"})          # only the made-up example in the form
 
     def samples(self):
         return [s for code in LANGUAGES for s in self.web.get(f"/audio/{code}.json").json()]
@@ -181,6 +196,128 @@ class Site(unittest.TestCase):
             os.utime(old, (time.time() - 31 * 86400,) * 2)
             self.assertEqual(run_site.delete_old_texts(Path(d), time.time()), 1)
             self.assertEqual([f.name for f in Path(d).iterdir()], ["new.json"])
+
+
+class Contact(unittest.TestCase):
+    """The "Contact us" form: what is kept, what reaches Telegram, and what is refused."""
+    GOOD = {"business": "Dental clinic, Indore", "phone": "98765 43210", "email": "a@b.in",
+            "message": "Remind patients of appointments"}
+
+    def setUp(self):
+        contact._by_visitor.clear()
+        contact._today.clear()
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.file = Path(folder.name) / "messages.jsonl"
+        self.notify = mock.AsyncMock(return_value=True)
+        for name, value in (("FILE", self.file), ("notify", self.notify)):
+            p = mock.patch.object(contact, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+        self.web = TestClient(run_site.app)
+
+    def send(self, **changed):
+        return self.web.post("/api/contact", json=self.GOOD | changed)
+
+    def saved(self):
+        return [json.loads(line) for line in self.file.read_text(encoding="utf-8").splitlines()] if self.file.exists() else []
+
+    def test_a_message_is_saved_and_then_sent_to_telegram(self):
+        r = self.send()
+        self.assertEqual((r.status_code, r.json()), (200, {"ok": True}))
+        [item] = self.saved()
+        self.assertEqual({k: item[k] for k in self.GOOD}, self.GOOD | {"phone": "+919876543210"})
+        self.notify.assert_awaited_once_with(item)
+
+    def test_only_the_phone_and_the_business_are_required(self):
+        self.assertEqual(self.send(email="", message="").status_code, 200)
+
+    def test_each_wrong_field_is_explained_and_nothing_is_kept(self):
+        for field, value in (("phone", ""), ("phone", "12345"), ("phone", "+1 415 555 0100"), ("business", "x"),
+                             ("business", "b" * 101), ("email", "a@b"), ("message", "m" * 501)):
+            r = self.send(**{field: value})
+            self.assertEqual(r.status_code, 400, (field, value))
+            self.assertEqual(set(r.json()["errors"]), {field}, (field, value))
+        self.assertEqual(self.saved(), [])
+        self.notify.assert_not_awaited()
+
+    def test_a_bot_that_fills_the_hidden_field_is_told_yes_and_gets_nothing(self):
+        self.assertEqual(self.send(website="http://spam.example").json(), {"ok": True})
+        self.assertEqual(self.saved(), [])
+        self.notify.assert_not_awaited()
+
+    def test_one_visitor_can_send_three_an_hour(self):
+        self.assertEqual([self.send().status_code for _ in range(4)], [200, 200, 200, 429])
+        self.assertIsNone(contact.admit("someone else", time.time()))
+        self.assertIsNone(contact.admit("testclient", time.time() + 3601))      # an hour later
+
+    def test_all_visitors_share_a_daily_limit(self):
+        with mock.patch.object(contact, "PER_DAY", 2):
+            self.assertEqual([contact.admit(f"visitor {i}", time.time()) for i in range(3)],
+                             [None, None, contact.CLOSED_TODAY])
+
+    def test_if_saving_fails_the_visitor_is_told_and_nothing_is_sent(self):
+        with mock.patch.object(contact, "save", return_value=False):
+            r = self.send()
+        self.assertEqual((r.status_code, r.json()["detail"]), (503, contact.NOT_SAVED))
+        self.notify.assert_not_awaited()
+
+    def test_a_huge_body_is_refused(self):
+        self.assertEqual(self.send(message="m" * 5001).status_code, 422)
+
+    def test_hidden_characters_and_odd_spacing_are_removed(self):
+        values, errors = contact.check({"business": " Clinic\x00‮   Indore\n", "phone": "098765-43210",
+                                        "message": "Line one\r\n\r\n\r\n\r\nLine\ttwo  "})
+        self.assertEqual(errors, {})
+        self.assertEqual((values["business"], values["phone"], values["message"]),
+                         ("Clinic Indore", "+919876543210", "Line one\n\nLine two"))
+
+
+class Telegram(unittest.IsolatedAsyncioTestCase):
+    TOKEN = "123456:SECRET-token-never-printed"
+    ITEM = {"at": "2026-12-18T12:00:00+05:30", "business": "Clinic <b>", "phone": "+919876543210",
+            "email": "", "message": "*not bold*"}
+
+    def setUp(self):
+        self.logs = []
+        sink = logger.add(lambda m: self.logs.append(str(m)), level="DEBUG")
+        self.addCleanup(logger.remove, sink)
+        p = mock.patch.object(contact, "settings", SimpleNamespace(telegram_bot_token=self.TOKEN, telegram_chat_id="42"))
+        p.start()
+        self.addCleanup(p.stop)
+
+    REAL_CLIENT = httpx.AsyncClient
+
+    def answer_with(self, handler):
+        real = self.REAL_CLIENT                               # not the fake of an earlier call
+        p = mock.patch.object(httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
+        p.start()
+        self.addCleanup(p.stop)
+
+    async def test_the_message_goes_as_plain_text(self):
+        sent = []
+        self.answer_with(lambda request: sent.append(request) or httpx.Response(200, json={"ok": True}))
+        self.assertTrue(await contact.notify(self.ITEM))
+        body = json.loads(sent[0].content)
+        self.assertEqual(body["chat_id"], "42")
+        self.assertNotIn("parse_mode", body)                     # what a visitor types cannot format it
+        self.assertIn("Clinic <b>", body["text"])
+        self.assertIn("*not bold*", body["text"])
+        self.assertNotIn("Email:", body["text"])                 # empty fields are left out
+
+    async def test_failures_never_print_the_token(self):
+        def unreachable(request):
+            raise httpx.ConnectError(f"cannot reach {request.url}", request=request)
+        self.answer_with(unreachable)
+        self.assertFalse(await contact.notify(self.ITEM))
+        self.answer_with(lambda request: httpx.Response(401, json={"ok": False}))
+        self.assertFalse(await contact.notify(self.ITEM))
+        self.assertTrue(self.logs)
+        self.assertFalse([line for line in self.logs if "SECRET" in line])
+
+    async def test_without_a_bot_the_message_stays_in_the_file(self):
+        with mock.patch.object(contact, "settings", SimpleNamespace(telegram_bot_token="", telegram_chat_id="")):
+            self.assertFalse(await contact.notify(self.ITEM))
 
 
 class GeminiRefuses(unittest.IsolatedAsyncioTestCase):
@@ -259,6 +396,12 @@ class VaaniTenant(unittest.IsolatedAsyncioTestCase):
     async def test_the_contact_button_never_claims_that_something_was_sent(self):
         answer = await self.use("show_contact_button", need="clinic reminders")
         self.assertIn("nothing", answer["sent_to_us"])
+
+    async def test_the_contact_card_brings_what_they_need_to_the_form(self):
+        mine = []
+        with mock.patch.dict(demo.SCREENS, {self.state.call_id: mine.append}, clear=True):
+            await self.use("show_contact_button", need="clinic reminders")
+        self.assertEqual(mine, [{"type": "contact", "need": "clinic reminders"}])
 
     async def test_asking_for_vaani_decides_the_outcome(self):
         await self.use("show_contact_button", need="clinic reminders")

@@ -93,7 +93,7 @@ def build_tools(tenant: Tenant, state: CallState, finish, realtime: bool = True,
     async def show_contact_button(params) -> None:
         need = str(params.arguments.get("need") or "")[:200]
         state.log("show_contact_button", need=need)
-        show({"type": "contact"})
+        show({"type": "contact", "need": need})     # the page's form opens with it filled in
         await params.result_callback({"ok": True, "shown": "contact button", "sent_to_us": "nothing yet, they must press it"})
 
     async def end_call(params) -> None:

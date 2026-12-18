@@ -48,6 +48,8 @@ header .wrap { display: flex; align-items: center; height: 56px; }
 .brand i b:nth-child(2) { height: 11px; } .brand i b:nth-child(3) { height: 16px; } .brand i b:nth-child(4) { height: 8px; }
 nav { margin-left: auto; display: flex; gap: 24px; font-size: 14px; }
 nav a { color: var(--muted); text-decoration: none; white-space: nowrap; padding: 8px 0; }
+nav { align-items: center; }
+nav .ask { min-height: 32px; padding: 0 12px; border: 1px solid rgb(255 255 255 / .35); background: none; color: #fff; font-weight: 700; white-space: nowrap; transition: color .15s, border-color .15s; }   /* an action, not a place on the page */
 
 .btn { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 22px; border: 1px solid #fff; background: #fff; color: #000; font-weight: 700; text-decoration: none; white-space: nowrap; transition: background .15s, color .15s, border-color .15s; }
 .btn:disabled { opacity: .5; cursor: default; }
@@ -206,6 +208,29 @@ td:last-child { color: var(--muted); padding-right: 0; }
 .go { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 40px; }
 footer { color: var(--muted); font-size: 13px; padding: 24px 0 36px; }
 
+/* ---- contact: a short form over the page ---- */
+#contact { width: min(480px, 100% - 32px); max-height: calc(100dvh - 32px); padding: 0; border: 1px solid var(--line); background: var(--panel); color: var(--text); overflow-y: auto; overscroll-behavior: contain; }
+#contact::backdrop { background: rgb(0 0 0 / .75); }
+#contact .box { padding: 24px; }                                         /* the dialog itself only shows at the edge: a click there is outside */
+#contact .head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+#contact h2 { margin: 0; font-size: 26px; }
+#contact .x { flex: none; width: 40px; height: 40px; margin: -8px -10px 0 0; border: 0; background: none; color: var(--muted); font-size: 26px; line-height: 1; }
+#contact .intro { color: var(--muted); margin: 6px 0 0; }
+#contact label { display: block; margin-top: 16px; font-size: 14px; }
+#contact label span { color: var(--muted); }
+#contact input, #contact textarea { display: block; width: 100%; margin-top: 6px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 0; background: #000; color: #fff; font: 500 16px/1.4 var(--sans); }   /* 16 px: a phone does not zoom in */
+#contact textarea { min-height: 104px; resize: vertical; }
+#contact [aria-invalid="true"] { border-color: var(--bad); }
+#contact .problem { display: block; color: var(--bad); font-size: 13px; margin-top: 4px; }
+#contact .problem:empty { display: none; }
+#contact .count { display: block; text-align: right; color: var(--muted); font-size: 13px; margin-top: 4px; font-variant-numeric: tabular-nums; }
+#contact .trap { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+#contact .note { color: var(--muted); font-size: 13px; margin: 14px 0 0; }
+#contactSend, #contactOk { width: 100%; margin-top: 16px; }
+#contactError { color: var(--bad); margin: 12px 0 0; }
+#contact .direct { color: var(--muted); font-size: 13px; margin: 20px 0 0; padding-top: 14px; border-top: 1px solid var(--line); }
+#contact .direct a { color: #fff; }
+
 @media (hover: hover) {                                                  /* only for a mouse: a tapped button would keep the colour */
   nav a:hover, #languages label:hover, .nudge:hover, #tabs button:hover, summary:hover, #talk button:hover { color: #fff; }
   .switch button:not([aria-pressed=true]):hover { color: #fff; }
@@ -213,6 +238,8 @@ footer { color: var(--muted); font-size: 13px; padding: 24px 0 36px; }
   .part:hover, .choose select:hover { border-color: rgb(255 255 255 / .4); }
   .btn:not(:disabled):hover { background: var(--vaani); border-color: var(--vaani); color: #000; }
   .btn.quiet:hover { background: transparent; color: var(--vaani); }
+  #contact .x:hover { color: #fff; }
+  nav .ask:hover { color: var(--vaani); border-color: var(--vaani); }
 }
 .btn:not(:disabled):active { background: var(--vaani); border-color: var(--vaani); color: #000; }
 .still *, .still *::before, .still *::after { animation: none !important; transition: none !important; }
@@ -239,13 +266,14 @@ footer { color: var(--muted); font-size: 13px; padding: 24px 0 36px; }
   #rows td:last-child { padding: 0; } #rows td:last-child::before { content: "Next: "; }
   #path { grid-template-columns: 1fr 1fr; gap: 26px 20px; }
 }
+@media (max-width: 400px) { nav a:nth-child(2) { display: none; } }        /* the smallest phones: Calls, Start, Contact */
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
 </style>
 </head>
 <body>
 <header><div class="wrap">
   <a class="brand" href="#hero"><i aria-hidden="true"><b></b><b></b><b></b><b></b></i>vaani</a>
-  <nav><a href="#samples" id="samplesLink">Calls</a><a href="#inside">Inside</a><a href="#dashboard">Dashboard</a><a href="#begin">Start</a></nav>
+  <nav><a href="#samples" id="samplesLink">Calls</a><a href="#inside">Inside</a><a href="#dashboard">Dashboard</a><a href="#begin">Start</a><button type="button" class="ask" data-contact>Contact</button></nav>
 </div></header>
 
 <main>
@@ -277,7 +305,7 @@ footer { color: var(--muted); font-size: 13px; padding: 24px 0 36px; }
   <div id="after" tabindex="-1" hidden>
     <div id="summary" aria-live="polite"></div>
     <p class="fine">This is what your team would get after every customer call.</p>
-    <div class="again"><button class="btn" id="again">Talk again</button><a class="btn quiet" data-contact hidden>Contact us</a></div>
+    <div class="again"><button class="btn" id="again">Talk again</button><button type="button" class="btn quiet" data-contact>Contact us</button></div>
   </div>
   <audio id="voice" autoplay></audio>
 </div>
@@ -338,10 +366,35 @@ footer { color: var(--muted); font-size: 13px; padding: 24px 0 36px; }
     <li><b>You test it</b>You play the customer until you are happy.</li>
     <li><b>It starts calling</b>We connect your phone line and WhatsApp at this point.</li>
   </ol>
-  <div class="go"><a class="btn" href="#hero">Try Vaani</a><a class="btn quiet" data-contact hidden>Contact us</a></div>
+  <div class="go"><a class="btn" href="#hero">Try Vaani</a><button type="button" class="btn quiet" data-contact>Contact us</button></div>
 </div></section>
 </main>
 <footer><div class="wrap">Vaani (वाणी) means voice.</div></footer>
+
+<dialog id="contact" aria-labelledby="contactTitle"><div class="box">
+  <div class="head"><h2 id="contactTitle">Bring Vaani to your business</h2><button type="button" class="x" id="contactClose" aria-label="Close">×</button></div>
+  <form id="contactForm" novalidate>
+    <p class="intro">Leave your number and we will get back to you.</p>
+    <label>What does your business do?<input name="business" maxlength="100" autocomplete="organization" required aria-describedby="businessProblem"></label>
+    <small class="problem" id="businessProblem"></small>
+    <label>Phone number<input name="phone" type="tel" inputmode="tel" maxlength="20" autocomplete="tel" placeholder="98765 43210" required aria-describedby="phoneProblem"></label>
+    <small class="problem" id="phoneProblem"></small>
+    <label>Email <span>(optional)</span><input name="email" type="email" maxlength="254" autocomplete="email" aria-describedby="emailProblem"></label>
+    <small class="problem" id="emailProblem"></small>
+    <label>What should Vaani do for you? <span>(optional)</span><textarea name="message" maxlength="500" aria-describedby="messageCount messageProblem"></textarea></label>
+    <small class="count" id="messageCount">0/500</small>
+    <small class="problem" id="messageProblem"></small>
+    <div class="trap" aria-hidden="true"><label>Leave this empty<input name="website" tabindex="-1" autocomplete="off"></label></div>
+    <p class="note">We use these details only to reply to you.</p>
+    <button class="btn" id="contactSend">Send</button>
+    <p id="contactError" role="alert" hidden></p>
+  </form>
+  <div id="contactDone" hidden>
+    <p class="intro">Thank you, we got your message and will get back to you soon.</p>
+    <button type="button" class="btn" id="contactOk">Close</button>
+  </div>
+  <p class="direct" id="direct" hidden></p>
+</div></dialog>
 
 <script nonce="__NONCE__">
 const CONFIG = __CONFIG__;
@@ -397,8 +450,87 @@ const rest = () => {
   }, 3000);
 };
 
-const asContact = (a) => { a.href = CONFIG.contact; a.target = '_blank'; a.rel = 'noopener'; a.hidden = false; return a; };
-if (CONFIG.contact) document.querySelectorAll('[data-contact]').forEach(asContact);
+/* ---- contact: a short form; the server keeps it and sends it to our Telegram ---- */
+const form = $('contactForm'), dialog = $('contact');
+const FIELDS = ['business', 'phone', 'email', 'message'];
+const MOST = +form.elements.message.maxLength;
+let need = '';                                        // what Vaani heard the visitor wants, if she did
+const count = () => { $('messageCount').textContent = `${form.elements.message.value.length}/${MOST}`; };
+const showProblems = (problems) => {
+  for (const name of FIELDS) {
+    form.elements[name].setAttribute('aria-invalid', problems[name] ? 'true' : 'false');
+    $(name + 'Problem').textContent = problems[name] || '';
+  }
+  const first = FIELDS.find((name) => problems[name]);
+  if (first) form.elements[first].focus();
+};
+const openContact = () => {
+  form.hidden = false; $('contactDone').hidden = true; $('contactError').hidden = true;
+  if (need && !form.elements.message.value) form.elements.message.value = need.slice(0, MOST);
+  count();
+  dialog.showModal();
+  form.elements.business.focus();
+};
+const contactButton = () => {
+  const b = el('button', 'btn', 'Contact us');
+  b.type = 'button';
+  b.onclick = openContact;
+  return b;
+};
+document.querySelectorAll('[data-contact]').forEach((b) => { b.onclick = openContact; });
+$('contactClose').onclick = $('contactOk').onclick = () => dialog.close();
+dialog.onclick = (e) => { if (e.target === dialog) dialog.close(); };      // a click on the dark area around it
+form.oninput = (e) => {
+  const name = e.target.name;
+  if (!FIELDS.includes(name)) return;
+  e.target.setAttribute('aria-invalid', 'false');
+  $(name + 'Problem').textContent = '';
+  if (name === 'message') count();
+};
+const indianMobile = (text) => /^[6-9]\d{9}$/.test(text.replace(/\D/g, '').replace(/^(91|0)(?=\d{10}$)/, ''));
+form.onsubmit = async (e) => {
+  e.preventDefault();
+  const data = Object.fromEntries(new FormData(form));
+  const problems = {};                                // the same checks as the server, so most mistakes show at once
+  if (data.business.trim().length < 2) problems.business = 'Tell us what your business does.';
+  if (!indianMobile(data.phone)) problems.phone = 'A 10-digit Indian mobile number, like 98765 43210.';
+  if (data.email.trim() && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(data.email.trim())) problems.email = 'This email address looks incomplete.';
+  showProblems(problems);
+  $('contactError').hidden = true;
+  if (Object.keys(problems).length) return;
+  const send = $('contactSend');
+  send.disabled = true; send.textContent = 'Sending…';
+  try {
+    const r = await fetch('/api/contact', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+    const answer = await r.json().catch(() => ({}));
+    if (r.ok && answer.ok) {                          // only now: the server has saved it
+      form.reset(); need = ''; count();
+      form.hidden = true; $('contactDone').hidden = false; $('contactOk').focus();
+    } else if (answer.errors) showProblems(answer.errors);
+    else throw new Error(typeof answer.detail === 'string' ? answer.detail : '');
+  } catch (err) {
+    $('contactError').textContent = err.name === 'Error' && err.message ? err.message : 'Your message could not be sent. Please email us instead.';
+    $('contactError').hidden = false;
+  } finally {
+    send.disabled = false; send.textContent = 'Send';
+  }
+};
+{
+  const direct = $('direct'), links = [];
+  if (CONFIG.contactEmail) {
+    const a = el('a', '', CONFIG.contactEmail);
+    a.href = 'mailto:' + CONFIG.contactEmail;
+    links.push(a);
+  }
+  if (CONFIG.contactTelegram) {
+    const a = el('a', '', 'Telegram');
+    a.href = 'https://t.me/' + encodeURIComponent(CONFIG.contactTelegram);
+    a.target = '_blank'; a.rel = 'noopener';
+    links.push(a);
+  }
+  links.forEach((a, i) => direct.append(i ? ' · ' : 'Or write to us: ', a));
+  direct.hidden = !links.length;
+}
 
 /* ---- the call ---- */
 let pc, mic, call, clock, audioContext, drawing, heard;        // heard: the visitor's voice reached us
@@ -466,8 +598,10 @@ const onMessage = (raw) => {
   if (m.type === 'caption') $('state').textContent = 'Live';
   if (m.type === 'caption') { heard ||= m.speaker !== 'agent'; addLine(m.speaker === 'agent' ? 'agent' : 'customer', m.text); }
   else if (m.type === 'card' && CARDS[m.card]) addCard(...CARDS[m.card]);
-  else if (m.type === 'contact' && CONFIG.contact)
-    addCard('Bring Vaani to your business', 'Send us a message and we take it from there.', asContact(el('a', 'btn', 'Contact us')));
+  else if (m.type === 'contact') {
+    if (typeof m.need === 'string') need = m.need;
+    addCard('Bring Vaani to your business', 'Leave your number and we will get back to you.', contactButton());
+  }
   else if (m.type === 'unavailable') fail(m.message);
   else if (m.type === 'signalling' && m.message && m.message.type === 'peerLeft') finish();
 };
