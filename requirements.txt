@@ -1,4 +1,4 @@
-﻿# Your venv already has pipecat-ai==1.10.0 with [sarvam,openai,silero,websocket]
+# Python 3.14. Install with: pip install -r requirements.txt
 # installed (confirmed 2026-10-08). Adding the webrtc extra is the only new
 # requirement for run_webrtc.py. cartesia/deepgram extras are optional --
 # only needed if you set TTS_PROVIDER=cartesia or STT_PROVIDER=deepgram.
