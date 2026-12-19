@@ -80,7 +80,14 @@ echo "== 6/6 start"
 MAIN=/etc/caddy/Caddyfile
 mkdir -p /etc/caddy/sites
 cp "$MAIN" "$MAIN.before-vaani"
-[ -n "$HAD_CADDY" ] || : > "$MAIN"                    # we installed Caddy: drop its sample page
+# Caddy's sample page, exactly as its package installed it (our import line aside), is no one's website.
+# Checked by the package's own checksum: an earlier run stopped midway may have left it.
+caddy_sample() {
+  local want
+  want=$(dpkg-query -W -f='${Conffiles}\n' caddy 2>/dev/null | awk '$1 == "/etc/caddy/Caddyfile" {print $2}' || true)
+  [ -n "$want" ] && [ "$(grep -vxF 'import sites/*.caddy' "$MAIN" | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}' | md5sum | cut -d' ' -f1)" = "$want" ]
+}
+if [ -z "$HAD_CADDY" ] || caddy_sample; then : > "$MAIN"; fi   # we installed Caddy, or it is still the sample
 grep -qxF "import sites/*.caddy" "$MAIN" || printf '\nimport sites/*.caddy\n' >> "$MAIN"
 cat > /etc/caddy/sites/vaani.caddy <<CADDY
 $DOMAIN {
@@ -94,6 +101,19 @@ CADDY
 if ! caddy validate --config "$MAIN" >/tmp/caddy-check.log 2>&1; then
   cp "$MAIN.before-vaani" "$MAIN"; rm /etc/caddy/sites/vaani.caddy
   echo "Caddy refused the new settings, so they were taken back:"; tail -5 /tmp/caddy-check.log; exit 1
+fi
+# The site's log holds visitors' IP addresses (personal data): keep it 30 days. Only when Caddy serves
+# Vaani alone: on a server shared with another website, its logs are not ours to shorten.
+serves_only_vaani() {
+  [ -z "$(grep -vxE '[[:space:]]*(import sites/\*\.caddy)?[[:space:]]*' "$MAIN")" ] &&
+  [ "$(ls "${MAIN%/*}/sites")" = "vaani.caddy" ]
+}
+if serves_only_vaani; then
+  mkdir -p /etc/systemd/journald.conf.d
+  printf '[Journal]\nMaxRetentionSec=30day\nMaxFileSec=1day\n' > /etc/systemd/journald.conf.d/vaani.conf
+  systemctl restart systemd-journald
+else
+  echo "Logs: another website runs here too, so how long logs are kept was left as it is."
 fi
 cp "$SRC/deploy/vaani-site.service" /etc/systemd/system/
 systemctl daemon-reload

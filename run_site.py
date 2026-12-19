@@ -126,6 +126,11 @@ async def _housekeeping() -> None:
                 logger.info(f"deleted {n} demo call text(s) older than {KEEP_TEXT_DAYS} days")
         except OSError as e:
             logger.warning(f"could not delete old demo calls: {e}")
+        try:
+            if n := await asyncio.to_thread(contact.forget_old, time.time()):
+                logger.info(f"deleted {n} contact message(s) older than {contact.KEEP_DAYS} days")
+        except OSError as e:
+            logger.warning(f"could not delete old contact messages: {type(e).__name__}")
         await asyncio.sleep(HOUR)
 
 

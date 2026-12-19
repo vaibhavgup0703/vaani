@@ -13,8 +13,10 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import sys
+import threading
 import time
 from collections import defaultdict, deque
 from datetime import datetime, timezone
@@ -34,6 +36,7 @@ PER_HOUR = 3                     # per visitor
 PER_DAY = 50                     # all visitors together: a flood must not bury your Telegram
 HOUR, DAY = 3600, 24 * 3600
 MAX_VISITORS = 10_000            # addresses remembered for the hourly limit
+KEEP_DAYS = 90                   # the server's copy; the Telegram copy is yours to keep or delete
 FILE = ROOT / "data" / "contact" / "messages.jsonl"
 API = "https://api.telegram.org/bot{token}/{method}"
 
@@ -46,6 +49,7 @@ CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f​-‏‪-‮⁦-⁩]")  # also i
 
 _by_visitor: dict[str, deque] = defaultdict(deque)
 _today: deque = deque()
+_file_lock = threading.Lock()    # saving and cleaning run in worker threads: one at a time
 
 
 def _one_line(value) -> str:
@@ -106,12 +110,40 @@ def save(item: dict, file: Path | None = None) -> bool:
     file = file or FILE
     try:
         file.parent.mkdir(parents=True, exist_ok=True)
-        with file.open("a", encoding="utf-8") as f:
+        with _file_lock, file.open("a", encoding="utf-8") as f:
             f.write(json.dumps(item, ensure_ascii=False) + "\n")
         return True
     except OSError as e:
         logger.error(f"could not save a contact message: {type(e).__name__}: {e}")
         return False
+
+
+def forget_old(now: float, file: Path | None = None) -> int:
+    """Delete saved messages older than KEEP_DAYS. Returns how many.
+    A line whose date cannot be read is kept: a message is never lost by mistake."""
+    file = file or FILE
+    with _file_lock:
+        if not file.exists():
+            return 0
+        keep, gone = [], 0
+        for line in file.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            try:
+                at = datetime.fromisoformat(json.loads(line)["at"]).timestamp()
+            except (ValueError, KeyError, TypeError):
+                logger.warning("a saved contact message has no readable date: it is kept")
+                keep.append(line)
+                continue
+            if now - at > KEEP_DAYS * DAY:
+                gone += 1
+            else:
+                keep.append(line)
+        if gone:                         # write a new file, then swap: a crash midway leaves the old one whole
+            new = file.with_suffix(".tmp")
+            new.write_text("".join(line + "\n" for line in keep), encoding="utf-8")
+            os.replace(new, file)
+        return gone
 
 
 def text(item: dict) -> str:

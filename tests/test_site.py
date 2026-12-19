@@ -189,6 +189,24 @@ class Site(unittest.TestCase):
         self.assertIn(" 203.0.113.7 40000 typ host", self.call().json()["sdp"])
         self.assertEqual(run_site.with_public_ip("same", ""), "same")
 
+    def test_the_server_keeps_its_logs_30_days_only(self):
+        """The site's log holds visitors' IP addresses (personal data): setup.sh limits how long it is kept,
+        but only on a server of its own, never on one that already runs another website."""
+        setup = (ROOT / "deploy" / "setup.sh").read_text(encoding="utf-8")
+        block = setup[setup.index("journald.conf.d"):]
+        self.assertIn("MaxRetentionSec=30day", block)
+        self.assertIn("MaxFileSec=1day", block)             # whole files are deleted: one per day keeps it near 30
+        self.assertLess(setup.index("serves_only_vaani() {"), setup.index("if serves_only_vaani; then"))
+        self.assertLess(setup.index("caddy validate"), setup.index("if serves_only_vaani; then"))  # after our Caddy file
+
+    def test_caddys_sample_page_goes_even_after_an_interrupted_first_install(self):
+        """A first run stopped before step 6 left Caddy's sample page; the next run saw Caddy already
+        installed and kept it. The sample is recognised by the package's own checksum instead."""
+        setup = (ROOT / "deploy" / "setup.sh").read_text(encoding="utf-8")
+        self.assertIn("dpkg-query -W -f='${Conffiles}", setup)
+        self.assertIn('if [ -z "$HAD_CADDY" ] || caddy_sample; then', setup)
+        self.assertNotIn('[ -n "$HAD_CADDY" ] || : > "$MAIN"', setup)
+
     def test_call_texts_are_deleted_after_30_days(self):
         with tempfile.TemporaryDirectory() as d:
             old, new = Path(d, "old.json"), Path(d, "new.json")
@@ -231,6 +249,37 @@ class Contact(unittest.TestCase):
 
     def test_only_the_phone_and_the_business_are_required(self):
         self.assertEqual(self.send(email="", message="").status_code, 200)
+
+    # ---- kept 90 days on the server, then deleted
+    def test_saved_messages_are_deleted_after_90_days(self):
+        now = time.time()
+        old, recent = contact.entry(self.GOOD, now - 91 * 86400), contact.entry(self.GOOD, now - 89 * 86400)
+        for item in (old, recent):
+            contact.save(item)
+        self.assertEqual(contact.forget_old(now), 1)
+        self.assertEqual(self.saved(), [recent])
+        self.assertEqual(contact.forget_old(now), 0)          # nothing old left: the file stays as it is
+        self.assertEqual(self.saved(), [recent])
+
+    def test_a_line_without_a_readable_date_is_kept_never_lost(self):
+        old = json.dumps(contact.entry(self.GOOD, time.time() - 100 * 86400))
+        self.file.write_text(f'{{"business": "no date"}}\nnot json\n{old}\n', encoding="utf-8")
+        self.assertEqual(contact.forget_old(time.time()), 1)
+        self.assertEqual(self.file.read_text(encoding="utf-8"), '{"business": "no date"}\nnot json\n')
+
+    def test_no_messages_yet_is_fine(self):
+        self.assertEqual(contact.forget_old(time.time()), 0)
+        self.assertFalse(self.file.exists())
+
+    def test_the_hourly_cleanup_also_deletes_old_contact_messages(self):
+        class Stop(Exception):
+            pass
+        forget = mock.Mock(return_value=2)
+        with mock.patch.object(contact, "forget_old", forget), \
+                mock.patch.object(run_site.asyncio, "sleep", mock.AsyncMock(side_effect=Stop)):
+            with self.assertRaises(Stop):
+                asyncio.run(run_site._housekeeping())
+        forget.assert_called_once()
 
     def test_each_wrong_field_is_explained_and_nothing_is_kept(self):
         for field, value in (("phone", ""), ("phone", "12345"), ("phone", "+1 415 555 0100"), ("business", "x"),
