@@ -79,9 +79,7 @@ class Site(unittest.TestCase):
         self.assertEqual(self.call(tenant_id="demo_wires").status_code, 200)     # the extra field is ignored
         self.assertEqual(self.ran[0][1], "hi-IN")
 
-    def test_the_site_names_no_real_client(self):
-        for f in [*(ROOT / "site").rglob("*.html"), *(ROOT / "site").rglob("*.json"), ROOT / "tenants/vaani/config.json"]:
-            self.assertIsNone(re.search(r"private-client-name", f.read_text(encoding="utf-8"), re.I), f.name)
+    # (no real client named anywhere in Git: tests/test_privacy.py)
 
     # ---- limits
     def test_unknown_language_is_refused(self):

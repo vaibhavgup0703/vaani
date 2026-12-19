@@ -1,6 +1,6 @@
 # Vaani -- WebRTC-first outbound voice agent
 
-A Hindi/Hinglish sales agent (Demo Wires tenant) on Pipecat. This folder
+A Hindi/Hinglish sales agent on Pipecat (real clients: `tenants/<id>/`, kept on this PC only). This folder
 already has a real venv with `pipecat-ai==1.10.0`, `plivo`, `sarvamai` and
 `openai` installed -- so unlike the sandbox build this was first written in,
 every Pipecat call below was checked against your actual installed package
@@ -28,7 +28,7 @@ nothing in your old `bot.py` is needed anymore.
 ## Two API facts this rebuild is built on (verified against your venv)
 
 1. **Sarvam TTS: bulbul:v2 is dead.** The API now rejects it. Everything
-   here uses bulbul:v3 (`tenants/demo_wires/config.json`'s voice is now
+   here uses bulbul:v3 (`tenants/<client>/config.json`'s voice is now
    `rahul`, a v3 male voice -- the old `abhilash` was v2-only).
 2. **VAD moved off the transport.** In 1.10.0 you attach it to the LLM
    context aggregator (`LLMUserAggregatorParams(vad_analyzer=...)`), not to
@@ -122,7 +122,7 @@ vaani/
   compliance.py                          pre-dial gate (allowlist, hours, DNC)
   store.py                                 saves each call to data/calls/<id>.json
   telephony/plivo.py                        dial, answer XML, transport
-tenants/demo_wires/config.json       the business, as data
+tenants/demo_wires/config.json       a made-up business, as data (real clients stay on this PC)
 db/schema.sql                         target Postgres schema
 tests/test_core.py                     11 tests needing no keys/Pipecat
 ```

@@ -45,7 +45,7 @@ class Scenario:
     max_offers: int = 1                    # price list + sample offers allowed
     language: str = "hi-IN"
     history: str | None = None             # a returning customer's note (vaani/memory.py)
-    tenant: str = "demo_wires"
+    tenant: str = settings.default_tenant
     must_not: str | None = None            # a pattern the agent must never say in this call
     voice: str = VOICE
     customer_voice: str = "rahul"          # Sarvam speaker

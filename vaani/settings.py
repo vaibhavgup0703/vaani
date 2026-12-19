@@ -24,6 +24,10 @@ def _env(name: str, default: str = "") -> str:
 
 @dataclass(frozen=True)
 class Settings:
+    # The tenant used when none is given (scripts, dashboard, evals). Real clients live in tenants/
+    # on this PC only (.gitignore): set DEFAULT_TENANT=<client id> in .env. demo_wires is made up.
+    default_tenant: str = field(default_factory=lambda: _env("DEFAULT_TENANT", "demo_wires"))
+
     # --- Provider switches (A/B test by editing .env, no code changes) ---
     stt_provider: str = field(default_factory=lambda: _env("STT_PROVIDER", "sarvam"))  # sarvam | deepgram
     tts_provider: str = field(default_factory=lambda: _env("TTS_PROVIDER", "sarvam"))  # sarvam | cartesia
@@ -53,7 +57,7 @@ class Settings:
     database_url: str = field(default_factory=lambda: _env("DATABASE_URL"))
     # The /calls dashboard (vaani/dashboard.py). Empty password = dashboard OFF.
     dashboard_password: str = field(default_factory=lambda: _env("DASHBOARD_PASSWORD"))
-    dashboard_tenant: str = field(default_factory=lambda: _env("DASHBOARD_TENANT", "demo_wires"))
+    dashboard_tenant: str = field(default_factory=lambda: _env("DASHBOARD_TENANT") or _env("DEFAULT_TENANT", "demo_wires"))
 
     # --- Telephony (Plivo) -- inert until server.py is plugged back in ---
     plivo_auth_id: str = field(default_factory=lambda: _env("PLIVO_AUTH_ID"))

@@ -12,7 +12,7 @@ from pathlib import Path
 from vaani.rag import (
     MAX_WORDS, build_index, chunk_markdown, cosine, knowledge_answer, load_index, normalize, search,
 )
-from vaani.settings import ROOT
+from vaani.settings import ROOT, settings
 
 DIMS = 64
 
@@ -185,10 +185,10 @@ class Search(unittest.TestCase):
         self.assertEqual(len(res["results"]), 1)
 
 
-@unittest.skipUnless((ROOT / "data" / "demo_wires" / "knowledge.md").exists(), "private knowledge not present")
+@unittest.skipUnless((ROOT / "data" / settings.default_tenant / "knowledge.md").exists(), "private knowledge not present")
 class RealKnowledgeFile(unittest.TestCase):
     def test_real_file_chunks_cleanly(self):
-        text = (ROOT / "data" / "demo_wires" / "knowledge.md").read_text(encoding="utf-8")
+        text = (ROOT / "data" / settings.default_tenant / "knowledge.md").read_text(encoding="utf-8")
         chunks = chunk_markdown(text)
         self.assertGreaterEqual(len(chunks), 10)
         self.assertEqual(len({c.id for c in chunks}), len(chunks))

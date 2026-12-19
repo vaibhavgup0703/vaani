@@ -3,7 +3,7 @@
 _Last updated: 2026-12-11. Keep this file current; it is the handoff for any assistant (Claude, Claude Code)._
 
 ## Goal
-Outbound sales calling for **Demo Wires** (wire & cable maker, Samplepur MP) and later other tenants.
+Outbound sales calling for **our first client** (a wire & cable maker; its config stays on this PC) and later other tenants.
 Two products on one platform:
 
 | Product | What it does | Status |
@@ -25,7 +25,7 @@ Two products on one platform:
 - Fixed opening/closing/idle lines: cascade speaks them via TTSSpeakFrame; Gemini Live is told to say them (in the caller's language; may be reworded).
 - Silence check: 5 s, mid-call only (never after the goodbye; off with turns=gemini). Ending: hang up 0.5 s after the goodbye that **started after** end_call; no grace period. 30 s safety net.
 - Captions (`vaani/captions.py`): an observer publishes each finished sentence (customer + agent) to a room; `/sales` page subscribes over a WebSocket and gets Sarvam translations into its own language (agent translated as male).
-- Prompt (`vaani/prompt.py`): language-specific STYLE block (tuned Hindi rules for hi-IN, short generic block otherwise); limit 5500 chars (our own test, `PROMPT_LIMIT`); Hindi worst case ~5220. Tenant config `tenants/demo_wires/config.json`; private data `data/demo_wires/` (git-ignored).
+- Prompt (`vaani/prompt.py`): language-specific STYLE block (tuned Hindi rules for hi-IN, short generic block otherwise); limit 5500 chars (our own test, `PROMPT_LIMIT`); Hindi worst case ~5220. Tenant config `tenants/<client>/config.json`; private data `data/<client>/` (git-ignored).
 
 **B1. Sarvam interpreter** (`interpreter/`, port 7870): turn-based. Browser VAD → one WAV per turn → Sarvam STT → Sarvam Translate (mayura) → Sarvam TTS → other tab. Logs `logs/interpreter/*.jsonl`.
 
@@ -42,7 +42,7 @@ Two products on one platform:
 ## Database (Postgres, started 2026-12-07)
 - Docker container `vaani-db` (`postgres:17`, user/db `vaani`, port 5432, volume `vaani-pgdata`); browsed with DBeaver Community. After a PC restart, start Docker Desktop and the container first (DBeaver shows a red X otherwise).
 - **Slice 1 created** with `db/migrations/001_init.sql`: `tenants` → `customers` (shop + one point of contact for now) → `calls` (config/transcript/extraction/events as jsonb), index `calls_by_customer (customer_id, started_at DESC)`. `db/schema.sql` is the older full target design (reference only, never run).
-- Migrations are numbered and append-only: never edit `001`; changes go in `002_*.sql`, ... Run by hand in DBeaver for now. Practice tables were dropped; test rows (Demo Wires, 2 customers, 2 calls) exist only in the local DB.
+- Migrations are numbered and append-only: never edit `001`; changes go in `002_*.sql`, ... Run by hand in DBeaver for now. Practice tables were dropped; test rows (the first client, 2 customers, 2 calls) exist only in the local DB.
 - **`vaani/db.py` written (11 Dec), not yet wired into calls:** the only file with SQL. `save_call(tenant, state)` (one transaction: upsert tenant → upsert customer by `(tenant_id, phone_e164)` → insert call, idempotent on call id), `last_call_summary(tenant_id, phone)`, `check()` (`python -m vaani.db`). Blocking psycopg 3 on a worker thread (`asyncio.to_thread`) because psycopg's async mode cannot use Windows' ProactorEventLoop. Database optional (`DATABASE_URL` empty = off) and never raises into a call. `settings.database_url`; `.env.example` has the local URL; `requirements.txt` has `psycopg[binary]>=3.2`. Tests: `tests/test_db.py` (4 without DB; 2 against the real DB using a throwaway tenant, cleaned up).
 - **DB plan:** C) call `db.save_call` at the end of `run_call` next to the JSON save; D) before a call, `last_call_summary` → one short line in the prompt's LEAD block (prompt budget ~5,220/5,500); E) `/calls` dashboard page. Later: `contacts` (many people per shop, migration 002), recordings (files + path column), connection pool if needed.
 - Note: browser test calls all use phone `+910000000000`, so every test call lands on ONE customer row until the test page lets you enter a phone number.
@@ -66,7 +66,7 @@ Plan A test (2 Dec, script, synthetic customer audio): Gemini Live spoke English
 - Gemini **Live Translate** (`gemini-3.5-live-translate-preview`): continuous, **no system prompt, no tools**, one target language per session, all 8 needed Indian languages. Billed 25 tokens/s of audio: $3.50/M in, $21/M out.
 - **Free tier: Google may use the audio to improve products → test data only, never real customer calls.**
 - OpenAI gpt-4o-mini and gpt-4.1-mini **shut down 14 Jan 2027** → migrate before then (cascade LLM and post-call summary both use them).
-- OpenAI realtime-translate: no Tamil/Kannada/Marathi output → not usable for Demo Wires.
+- OpenAI realtime-translate: no Tamil/Kannada/Marathi output → not usable for the first client.
 - Telephony: **Voicelink** chosen (TRAI-compliant, SIP + WebSocket, ~₹0.50/min). Waiting for their docs; client account with GST.
 
 ## Gemini models for us (verified in AI Studio, 2026-11-25; Live connect test 2026-11-25)
@@ -95,7 +95,7 @@ Plan A test (2 Dec, script, synthetic customer audio): Gemini Live spoke English
 - One call (2 Dec) invented a payment reminder with a prompt that is now reverted. No guard exists against invented facts; needs scripted test calls.
 - Pitch sometimes leaves out "competitive prices" (12:23 call).
 - Vaani: any 0.2 s of sound interrupts the agent (backchannels like "haan"); consider a min-words start strategy.
-- RAG `min_score` 0.3 is a guess; needs an eval set with Demo Wires's real content. A knowledge lookup took 3.65 s in one call.
+- RAG `min_score` 0.3 is a guess; needs an eval set with the first client's real content. A knowledge lookup took 3.65 s in one call.
 - `gemini-live-translator/tools/sales_bot.py`: the TTS style instruction is spoken aloud.
 
 ## Plan (from 2026-12-02)

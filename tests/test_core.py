@@ -24,7 +24,7 @@ class TenantAndPrompt(unittest.TestCase):
     def test_opening_uses_lead(self):
         line = opening_line(self.tenant, self.lead)
         self.assertIn("सूर्या इलेक्ट्रिकल्स", line)
-        self.assertIn("कुणाल", line)
+        self.assertIn("अमित", line)
         self.assertNotIn("{", line)
 
     def test_opening_without_shop_name(self):
@@ -33,7 +33,7 @@ class TenantAndPrompt(unittest.TestCase):
 
     def test_prompt_contains_facts_and_rules(self):
         p = compile_system_prompt(self.tenant, self.lead)
-        self.assertIn("minimum 10000 meters", p)
+        self.assertIn("minimum 5000 meters", p)
         self.assertIn("never claim any", p)          # no certifications on record
         self.assertIn("mark_dnc", p)
         self.assertIn("Form answer - business_type: dealer", p)

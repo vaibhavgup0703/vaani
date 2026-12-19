@@ -109,7 +109,7 @@ class OfferRequest(BaseModel):
     sdp: str
     type: str
     pc_id: str | None = None
-    tenant_id: str = "demo_wires"
+    tenant_id: str = settings.default_tenant
     shop_name: str = ""
     llm_model: str | None = None
     tts_provider: str | None = None

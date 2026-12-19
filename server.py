@@ -34,7 +34,7 @@ async def health():
 
 @app.post("/calls")
 async def create_call(payload: dict):
-    tenant_id = payload.get("tenant_id", "demo_wires")
+    tenant_id = payload.get("tenant_id", settings.default_tenant)
     phone = payload.get("phone")
     if not phone:
         raise HTTPException(400, "missing 'phone'")

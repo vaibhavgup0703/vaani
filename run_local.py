@@ -9,6 +9,7 @@ import argparse
 import asyncio
 
 from vaani.bot import run_call
+from vaani.settings import settings
 from vaani.tenant import CallState, Lead, Tenant
 
 SAMPLE_RATE = 16000
@@ -43,7 +44,7 @@ async def main(tenant_id: str, shop_name: str, city: str) -> None:
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--tenant", default="demo_wires")
+    ap.add_argument("--tenant", default=settings.default_tenant)
     ap.add_argument("--shop", default="सूर्या इलेक्ट्रिकल्स")
     ap.add_argument("--city", default="दमोह")
     args = ap.parse_args()

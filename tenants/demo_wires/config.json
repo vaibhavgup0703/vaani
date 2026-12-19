@@ -1,0 +1,72 @@
+{
+  "tenant_id": "demo_wires",
+  "business": {
+    "name": "डेमो वायर्स",
+    "location": "सैंपलपुर",
+    "what_we_do": "wire और cable manufacturer",
+    "products": [
+      "PVC house wire",
+      "flexible copper wire",
+      "submersible cable",
+      "aluminium LT cable",
+      "multi-core copper cable"
+    ],
+    "private_label": {
+      "supported": true,
+      "moq_meters": 5000
+    },
+    "certifications": [],
+    "facts": [
+      "A made-up business for tests and demos. It is not a real company.",
+      "House wire comes in meter-marked 90 m bundles.",
+      "Submersible cable comes in 3 core and 4 core.",
+      "Samples are free for dealers."
+    ]
+  },
+  "agent": {
+    "name": "अमित",
+    "gender": "male",
+    "language": "hi-IN",
+    "goal": "Learn what the dealer sells and needs. Success: the need is clear and they agree to get our price list on WhatsApp, and a sample if they want one.",
+    "discovery_questions": [
+      "which products they sell",
+      "the sizes they sell most",
+      "which brand they sell now",
+      "rough monthly quantity"
+    ],
+    "forbidden": [
+      "Telling any price during the call (offer the WhatsApp price list instead)",
+      "Talking about discounts, credit, billing or tax (use flag_human instead)",
+      "Promising a private label order below the minimum",
+      "Confirming or denying any certification yourself"
+    ],
+    "escalate_if": [
+      "they ask about discounts, credit or payment terms",
+      "they want private label below the minimum",
+      "they want to talk to a person"
+    ],
+    "max_call_seconds": 600
+  },
+  "phrases": {
+    "opening": "नमस्ते सर, मैं {agent_name}, {location} की {business_name} की तरफ़ से AI assistant बोल रहा हूँ। क्या मेरी बात {shop_name} से हो रही है?",
+    "closing_success": "ठीक है सर, price list अभी इसी नंबर पर WhatsApp कर रहा हूँ। sample चाहिए तो वहीं बता दीजिए। धन्यवाद सर।",
+    "closing_generic": "धन्यवाद सर, नमस्ते।",
+    "closing_dnc": "ठीक है सर, अब हमारी तरफ़ से call नहीं आएगा। माफ़ी चाहता हूँ।",
+    "closing_timeout": "सर, बाकी बातें मैं WhatsApp पर भेज देता हूँ। धन्यवाद।",
+    "idle_check": [
+      "हेलो सर, आवाज़ आ रही है?",
+      "सर, आप लाइन पर हैं?"
+    ]
+  },
+  "speech": {
+    "stt_keyterms": [
+      "Finolex",
+      "Polycab",
+      "submersible",
+      "flexible",
+      "core"
+    ],
+    "tts_voice_sarvam": "rahul",
+    "tts_voice_cartesia": "ef191366-f52f-447a-a398-ed8c0f2943a1"
+  }
+}

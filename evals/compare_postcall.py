@@ -23,6 +23,7 @@ import time
 from types import SimpleNamespace
 
 from vaani import postcall
+from vaani.settings import settings
 from vaani.tenant import Tenant
 
 MODELS = ["gpt-4o-mini", "gpt-6-luna"]   # first = reference
@@ -103,7 +104,7 @@ def report(models: list[str], calls: list[dict], all_results: dict) -> None:
 
 
 async def main(models: list[str]) -> None:
-    tenant = Tenant.load("demo_wires")
+    tenant = Tenant.load(settings.default_tenant)
     calls = load_calls()
     all_results = {}
     for m in models:                       # one model at a time: clearer rate limits and timings

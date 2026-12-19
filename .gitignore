@@ -7,3 +7,8 @@ __pycache__/
 *.pyc
 logs/
 certs/
+
+# Every real client's folder stays on this PC only. Git shares the public demo and the made-up sample.
+tenants/*
+!tenants/vaani/
+!tenants/demo_wires/

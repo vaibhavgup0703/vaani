@@ -2,9 +2,9 @@
 import unittest
 
 from vaani.knowledge import find_products, load_facts, price_answer, quotable_price
-from vaani.settings import ROOT
+from vaani.settings import ROOT, settings
 
-FACTS_PATH = ROOT / "data" / "demo_wires" / "facts.json"
+FACTS_PATH = ROOT / "data" / settings.default_tenant / "facts.json"   # private: only on your PC
 
 
 @unittest.skipUnless(FACTS_PATH.exists(), "private price data not present")

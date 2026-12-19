@@ -1,6 +1,6 @@
 """Retrieval over a tenant's knowledge base (RAG).
 
-BUILD TIME  (python -m vaani.build_index demo_wires)
+BUILD TIME  (python -m vaani.build_index <tenant>)
     data/<tenant>/knowledge.md -> chunks -> embeddings -> data/<tenant>/index.json
     Only new or changed chunks are embedded (content hash), so frequent
     client updates are cheap. The index file is replaced atomically.
