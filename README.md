@@ -1,143 +1,99 @@
-# Vaani -- WebRTC-first outbound voice agent
+# Vaani
 
-A Hindi/Hinglish sales agent on Pipecat (real clients: `tenants/<id>/`, kept on this PC only). This folder
-already has a real venv with `pipecat-ai==1.10.0`, `plivo`, `sarvamai` and
-`openai` installed -- so unlike the sandbox build this was first written in,
-every Pipecat call below was checked against your actual installed package
-source, not guessed from docs.
+An AI voice sales agent for Indian businesses. It talks to a lead in real time in Hindi/Hinglish
+(and 8 more Indian languages), answers from the business's own facts, and writes a structured
+summary after the call.
 
+**Live demo: [vaani.ryvo.in](https://vaani.ryvo.in)**. Talk to it in your browser, no sign-up.
+
+## What it does
+
+- **Real-time speech-to-speech** with Gemini Live over WebRTC: one model listens and speaks, with no separate speech-to-text → LLM → text-to-speech chain.
+- **9 languages:** Hindi, English, Tamil, Telugu, Kannada, Malayalam, Marathi, Gujarati, Bengali.
+- **Multi-tenant:** each business is one config file (`tenants/<id>/config.json`): its facts, agent persona, goal, forbidden topics, fixed lines and voice. Customers, call history and knowledge are kept per tenant.
+- **Tools during the call:** `lookup_knowledge` (RAG over the business's documents), `lookup_price`, `end_call`, `mark_dnc` (do-not-call), `flag_human` (hand-off).
+- **After the call:** the transcript becomes a strict JSON record (summary, products, next step). It's saved as a JSON file, and in PostgreSQL when a database is configured. With the database, a returning customer's history goes into the agent's prompt on the next call.
+- **Safety:** a dial gate (test-number allowlist, do-not-call list, calling hours), and the public demo has limits on calls at once, calls per visitor and calls per day.
+- **Dashboard:** a password-protected list of calls with their summaries.
+
+## How a call flows
+
+```mermaid
+flowchart LR
+    B[Browser mic<br/>WebRTC] <--> S[FastAPI server<br/>run_site.py / run_webrtc.py]
+    S <--> P[Pipecat pipeline<br/>vaani/bot.py]
+    P <--> G[Gemini Live<br/>speech in, speech out]
+    T[tenants/ID/config.json] --> PR[vaani/prompt.py<br/>system prompt] --> P
+    G -- tool calls --> TL[vaani/tools.py]
+    TL --> K[RAG index and price list<br/>data/ID/]
+    P -- call ends --> PC[vaani/postcall.py<br/>JSON summary]
+    PC --> DB[(PostgreSQL<br/>+ JSON file)]
+    DB --> D[Dashboard]
+    DB -- returning customer --> P
 ```
- 1. run_local.py     one machine, your own mic           <- do this first
- 2. run_webrtc.py     shareable browser link, any device  <- then this
- 3. server.py + vaani/telephony/plivo.py   real calls     <- once Plivo signup works
-```
 
-`vaani/` (prompt, tools, compliance, post-call, bot pipeline) is transport-
-agnostic -- the same `run_call()` drives all three.
+## Tech
 
-## What changed from the two files already here
+Python 3.14 · FastAPI · [Pipecat](https://github.com/pipecat-ai/pipecat) 1.10 · Gemini Live (google-genai) · WebRTC ·
+OpenAI (post-call summary, embeddings) · Sarvam (Indian speech models, cascade mode) · PostgreSQL (psycopg 3) ·
+Caddy · systemd · Oracle Cloud (ARM, Ubuntu 24.04)
 
-`bot.py` and `server.py` at the project root were your own earlier spike (a
-single-prompt "friend calling a friend" demo wired straight to Plivo) --
-useful because it proved the install works, and its exact import paths are
-what confirmed the API facts below. The real agent now lives in `vaani/`:
-tenant config as data, compliance gate, post-call extraction, cost controls.
-Point `server.py` (now rewritten, at the root) at Plivo once you're ready;
-nothing in your old `bot.py` is needed anymore.
-
-## Two API facts this rebuild is built on (verified against your venv)
-
-1. **Sarvam TTS: bulbul:v2 is dead.** The API now rejects it. Everything
-   here uses bulbul:v3 (`tenants/<client>/config.json`'s voice is now
-   `rahul`, a v3 male voice -- the old `abhilash` was v2-only).
-2. **VAD moved off the transport.** In 1.10.0 you attach it to the LLM
-   context aggregator (`LLMUserAggregatorParams(vad_analyzer=...)`), not to
-   `TransportParams` -- that field doesn't exist anymore. `vaani/bot.py`
-   does this correctly; if you're reading older Pipecat examples elsewhere,
-   expect this to trip you up.
-
-One more thing worth knowing: your venv has `pipecat.flows` installed --
-Pipecat's own graph/node workflow system. That's a ready-made version of the
-"split the prompt into stages" idea in the TODO bag below; worth reading
-before building that by hand.
-
-## Setup
+## Run it
 
 ```powershell
-cd D:\Projects\dynamic-outbound-voice-agent
+python -m venv .venv
 .venv\Scripts\Activate.ps1
-pip install -r requirements.txt        # adds the webrtc extra to what you have
+pip install -r requirements.txt
+copy .env.example .env          # then add your own API keys to .env
+
+python run_webrtc.py            # test page:   http://localhost:7860
+python run_site.py              # public site: http://localhost:7870
 ```
 
-Then open `.env` and add the lines from `.env.example` that aren't already
-there (STT_PROVIDER, TTS_PROVIDER, SARVAM_STT_MODEL, SARVAM_TTS_MODEL,
-WEBRTC_HOST, WEBRTC_PORT, PUBLIC_HOST, VAD_STOP_SECS, ALLOWED_TEST_NUMBERS).
-Your existing PLIVO_*/OPENAI_API_KEY/SARVAM_API_KEY lines are reused as-is.
+The included tenant `demo_wires` is a made-up wire and cable maker. Real clients go in `tenants/<id>/` and
+`data/<id>/`, which Git ignores. Set `DEFAULT_TENANT=<id>` in `.env` to use one.
+
+## Tests
 
 ```powershell
-python -m unittest discover -s tests -v   # 11 tests, no keys/Pipecat needed
+python -m unittest discover -s tests
 ```
 
-## Step 1: talk to it on your own machine
-
-```powershell
-python run_local.py --shop "सूर्या इलेक्ट्रिकल्स"
-```
-
-Headphones on (echo cancellation isn't set up). After Ctrl+C or the agent
-calling `end_call`, open `data\calls\<id>.json` for the transcript,
-extraction and events.
-
-## Step 2: shareable browser link
-
-```powershell
-uvicorn run_webrtc:app --host 0.0.0.0 --port 7860
-```
-
-Open `http://localhost:7860`, or `http://<your-LAN-IP>:7860` from your phone.
-Click **Start call**, allow the mic. To let someone off your network test
-it: `ngrok http 7860`.
-
-## Step 3 (later): real phone calls
-
-Once Plivo signup works:
-
-```powershell
-uvicorn server:app --port 8000
-ngrok http 8000      # then set PUBLIC_HOST to the ngrok hostname (no https://)
-curl -X POST localhost:8000/calls -H "content-type: application/json" `
-  -d '{\"tenant_id\":\"demo_wires\",\"phone\":\"+91XXXXXXXXXX\",\"shop_name\":\"सूर्या इलेक्ट्रिकल्स\"}'
-```
-
-The compliance gate in `vaani/compliance.py` refuses any number not in
-`ALLOWED_TEST_NUMBERS`. Real leads need DLT registration, a 140-series
-number and NDNC scrubbing first -- don't remove the allowlist before then.
-
-**What won't carry over from WebRTC testing:** audio is 8kHz mu-law on
-Plivo vs. 16kHz on WebRTC (re-check STT accuracy); network jitter differs
-(re-tune `VAD_STOP_SECS`); voicemail/AMD and DTMF have no WebRTC equivalent.
-
-## The public website ("Try Vaani")
-
-    python run_site.py        # http://localhost:7870
-
-A separate server for strangers: it runs only the tenant `vaani` (`tenants/vaani`, `vaani/demo.py`), needs no
-phone number or login, and limits calls per visitor and per day. Never put `run_webrtc.py` or `server.py` on the
-internet: they have no such limits. Putting it online: [deploy/README.md](deploy/README.md).
+204 tests: prompt building, tools, post-call extraction, memory, RAG, dashboard and the public site's limits.
+Tests that need a database or private data skip themselves when those are missing.
+`tests/test_privacy.py` fails if any tracked file names a private client.
 
 ## Layout
 
 ```
-run_local.py                 mic + speakers
-run_webrtc.py                 browser link (FastAPI /api/offer + a client page)
-server.py                       Plivo phone calls
+run_site.py              public website (tenant "vaani"): limits per visitor, per day, calls at once
+run_webrtc.py            test page for any tenant (never put this on the internet)
+server.py                phone calls via Plivo (written, not live yet)
 vaani/
-  settings.py                    .env -> Settings
-  tenant.py                       tenant config loader, Lead, CallState
-  prompt.py                        tenant + lead -> compact system prompt
-  services.py                       STT/TTS/LLM/VAD factory (all Pipecat service imports)
-  bot.py                              the pipeline: one call = one run
-  tools.py                             end_call, mark_dnc, flag_human
-  postcall.py                           transcript -> strict JSON record
-  compliance.py                          pre-dial gate (allowlist, hours, DNC)
-  store.py                                 saves each call to data/calls/<id>.json
-  telephony/plivo.py                        dial, answer XML, transport
-tenants/demo_wires/config.json       a made-up business, as data (real clients stay on this PC)
-db/schema.sql                         target Postgres schema
-tests/test_core.py                     11 tests needing no keys/Pipecat
+  bot.py                 the call pipeline: one call = one run
+  prompt.py              tenant + lead -> system prompt
+  tools.py               functions the agent can call
+  rag.py, knowledge.py   knowledge base and price lookups
+  postcall.py            transcript -> JSON record
+  db.py, memory.py       PostgreSQL storage, returning-customer history
+  compliance.py          dial gate: allowlist, do-not-call, calling hours
+  dashboard.py           password-protected call list
+tenants/                 one folder per business (vaani = the demo, demo_wires = sample)
+site/                    the public website
+deploy/                  server setup: Caddy, systemd, firewall
+db/migrations/           PostgreSQL schema
+evals/                   scripted test calls against the real model
+tests/                   unit tests
 ```
 
-## TODO bag (not started)
+## Status
 
-- Graph/node workflow: look at `pipecat.flows` (already installed) before building this by hand.
-- Test Chat mode: text-only harness for fast prompt iteration without STT/TTS cost.
-- MCP server over `tenants/*/config.json` for conversational tenant-config editing.
+The browser demo is live. Phone calls (Plivo) are written but not live: real outbound calls in India need
+DLT registration first. The free Gemini tier allows about 5 calls at the same time. The dashboard has one
+login and shows one tenant; it needs per-tenant logins before a second client. Details: [STATUS.md](STATUS.md).
+Older setup notes: [docs/dev-notes.md](docs/dev-notes.md). Deploying: [deploy/README.md](deploy/README.md).
 
-## Other next milestones
+## License
 
-1. Pre-rendered audio cache for fixed lines (opening, closings).
-2. Postgres: migrate `store.py`/`SESSIONS` to `db/schema.sql`.
-3. Voicemail/IVR detection on the first utterance (telephony only).
-4. WhatsApp: template to interested leads, visiting-card OCR.
-5. Inbound callbacks: caller-ID lookup in `contacts`, same agent with history.
-6. LLM escalation: small model by default, stronger model for tricky turns.
+© 2026 Vaibhav Gupta. All rights reserved. The source is public so it can be read and reviewed;
+it is not licensed for reuse.
