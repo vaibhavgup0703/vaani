@@ -1,6 +1,6 @@
 # Vaani: project status and handoff
 
-_Last updated: 2026-12-11. Keep this file current; it is the handoff for any assistant (Claude, Claude Code)._
+_Last updated: 2026-12-11._
 
 ## Goal
 Outbound sales calling for **our first client** (a wire & cable maker; its config stays on this PC) and later other tenants.

@@ -3,11 +3,9 @@
 Kept for its setup details and Pipecat 1.10 facts. Some parts are dated: the test count, and the Plivo steps (telephony is not live yet). Current state: [STATUS.md](../STATUS.md).
 
 
-A Hindi/Hinglish sales agent on Pipecat (real clients: `tenants/<id>/`, kept on this PC only). This folder
-already has a real venv with `pipecat-ai==1.10.0`, `plivo`, `sarvamai` and
-`openai` installed -- so unlike the sandbox build this was first written in,
-every Pipecat call below was checked against your actual installed package
-source, not guessed from docs.
+A Hindi/Hinglish sales agent on Pipecat (real clients: `tenants/<id>/`, kept on this PC only).
+Every Pipecat call below was checked against the installed `pipecat-ai==1.10.0` source, not guessed
+from docs.
 
 ```
  1. run_local.py     one machine, your own mic           <- do this first
@@ -18,17 +16,7 @@ source, not guessed from docs.
 `vaani/` (prompt, tools, compliance, post-call, bot pipeline) is transport-
 agnostic -- the same `run_call()` drives all three.
 
-## What changed from the two files already here
-
-`bot.py` and `server.py` at the project root were your own earlier spike (a
-single-prompt "friend calling a friend" demo wired straight to Plivo) --
-useful because it proved the install works, and its exact import paths are
-what confirmed the API facts below. The real agent now lives in `vaani/`:
-tenant config as data, compliance gate, post-call extraction, cost controls.
-Point `server.py` (now rewritten, at the root) at Plivo once you're ready;
-nothing in your old `bot.py` is needed anymore.
-
-## Two API facts this rebuild is built on (verified against your venv)
+## Two API facts this rebuild is built on (verified against the installed package)
 
 1. **Sarvam TTS: bulbul:v2 is dead.** The API now rejects it. Everything
    here uses bulbul:v3 (`tenants/<client>/config.json`'s voice is now
@@ -39,7 +27,7 @@ nothing in your old `bot.py` is needed anymore.
    does this correctly; if you're reading older Pipecat examples elsewhere,
    expect this to trip you up.
 
-One more thing worth knowing: your venv has `pipecat.flows` installed --
+One more thing worth knowing: `pipecat.flows` is installed --
 Pipecat's own graph/node workflow system. That's a ready-made version of the
 "split the prompt into stages" idea in the TODO bag below; worth reading
 before building that by hand.
@@ -55,7 +43,7 @@ pip install -r requirements.txt        # adds the webrtc extra to what you have
 Then open `.env` and add the lines from `.env.example` that aren't already
 there (STT_PROVIDER, TTS_PROVIDER, SARVAM_STT_MODEL, SARVAM_TTS_MODEL,
 WEBRTC_HOST, WEBRTC_PORT, PUBLIC_HOST, VAD_STOP_SECS, ALLOWED_TEST_NUMBERS).
-Your existing PLIVO_*/OPENAI_API_KEY/SARVAM_API_KEY lines are reused as-is.
+The PLIVO_*/OPENAI_API_KEY/SARVAM_API_KEY lines stay as they are.
 
 ```powershell
 python -m unittest discover -s tests -v   # 11 tests, no keys/Pipecat needed
